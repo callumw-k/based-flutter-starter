@@ -1,0 +1,221 @@
+# Template Foundations
+
+A living reference for the `flutter_reference` Mason brick template. This is a snapshot of decisions made so far, plus open questions to revisit as features are added. Update this document each time a decision is made or a question is resolved.
+
+---
+
+## Purpose
+
+This repo is the seed for a Mason brick — a reusable, opinionated Flutter project template. It is built **iteratively**: foundations are added only when a feature or concrete problem motivates them. Avoid speculative scaffolding.
+
+Anything decided here should be defensible as something we'd want in **every** new Flutter project. App-specific concerns do not belong in the brick.
+
+---
+
+## Decided foundations
+
+### Stack (locked in)
+
+| Concern | Choice | Notes |
+|---|---|---|
+| State management & DI | **Riverpod 3** (codegen) | Single source of DI — no separate container. |
+| Routing | **auto_route** | Chosen for typed nested routes via codegen. (go_router considered; not picked.) |
+| HTTP | **dio** | |
+| Local database | **drift** | |
+| Logging | **talker** (recommended; not formally picked) | First-class `talker_dio_logger` and `talker_riverpod_logger` integrations made it the obvious match for the stack. |
+
+**Explicitly dropped:** `get_it`, `injectable`. Riverpod's providers cover DI with stronger ergonomics (scope-based test overrides, no global registry to reset, type safety). Stacking both was duplicative and added another `build_runner` step for no real gain.
+
+### Project structure
+
+**Feature-first** layout. `data/` + `presentation/` per feature. **No `domain/` layer.**
+
+```
+lib/
+  core/           # shared infrastructure (Dio, Drift, router, theme, logging, etc.)
+  features/
+    <feature>/
+      data/         # repositories, drift tables (per-feature), DTOs/models (freezed)
+      presentation/ # widgets, notifiers, screens
+  bootstrap.dart
+  main.dart
+  app.dart
+```
+
+**Rationale for skipping `domain/`:**
+- Riverpod overrides give us testability without abstract repo interfaces.
+- `freezed` models can cross the data ↔ presentation line directly — no need for parallel "entity" types.
+- Use cases are typically 3-line passthroughs to repositories — pure ceremony.
+
+### App entrypoint — Bootstrap pattern
+
+Three files, three responsibilities:
+
+- `main.dart` — single line; hands a widget builder to `bootstrap()`.
+- `bootstrap.dart` — global concerns: error handlers, logging init, binding initialisation, async pre-app setup, `ProviderScope` (once Riverpod is added).
+- `app.dart` — root `MaterialApp.router`: theme, router, locale.
+
+**Current `bootstrap.dart` (in `lib/bootstrap.dart`):**
+
+```dart
+import 'dart:ui';
+
+import 'package:flutter/widgets.dart';
+
+Future<void> bootstrap(Widget Function() builder) async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+  };
+
+  PlatformDispatcher.instance.onError = (error, stack) {
+    debugPrint('Uncaught error: $error\n$stack');
+    return true;
+  };
+
+  runApp(builder());
+}
+```
+
+**Error capture strategy.** Uses `FlutterError.onError` (sync errors during build/layout/paint) plus `PlatformDispatcher.instance.onError` (uncaught async errors). Skipped `runZonedGuarded` — it's largely redundant since Flutter 3.3 and adds complexity. Re-add only if a downstream integration (e.g. Sentry, Crashlytics) requires a custom Zone.
+
+**Pending additions** (each waits until its dependency lands):
+
+- Wrap `builder()` in `ProviderScope` once `flutter_riverpod` is added.
+- Replace `FlutterError.presentError(details)` and `debugPrint(...)` with talker calls once the logger is added.
+- Async pre-app setup (e.g. opening the Drift database, restoring auth) — slot in before `runApp`.
+
+**Current `main.dart`:**
+
+```dart
+import 'app.dart';
+import 'bootstrap.dart';
+
+void main() => bootstrap(() => const App());
+```
+
+**Current `app.dart`:**
+
+```dart
+import 'package:flutter/material.dart';
+
+class App extends StatelessWidget {
+  const App({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const MaterialApp(
+      title: 'App',
+      home: Scaffold(
+        body: Center(child: Text('It works.')),
+      ),
+    );
+  }
+}
+```
+
+`MaterialApp` (not `MaterialApp.router`) is used for now — switch to the router constructor when `auto_route` lands. No theme is wired yet — added when the theme decisions are made. The placeholder home (`'It works.'`) exists only to confirm the app boots; it gets replaced as soon as a router and an initial route exist.
+
+Flavour-aware entrypoints (`main_dev.dart`, `main_prod.dart`, etc.) are a deliberate next step, not a default.
+
+### Riverpod lifecycle discipline
+
+| Layer | Lifecycle | Reason |
+|---|---|---|
+| Infrastructure (Dio, AppDatabase, SharedPreferences, etc.) | `@Riverpod(keepAlive: true)` | Expensive to construct; intentionally process-wide. Auto-disposing reopens DB connections, redoes interceptor setup. |
+| Stateless repositories / services | Default (auto-dispose) | Cheap to recreate; cleaner test override semantics. |
+| Feature state (notifiers, view models) | Default (auto-dispose) | The whole point of Riverpod's caching — `keepAlive` here is a smell. |
+| Conditional caching ("alive once loaded") | `ref.keepAlive()` inside the provider | Riverpod 3 idiom for upgrading lifecycle on success. |
+
+**Heuristic:** if auto-disposing breaks something *real* (reopened connections, lost in-flight work, re-init of expensive interceptors), use `keepAlive: true`. If it just means slightly more allocation, leave it auto-dispose.
+
+### Class-vs-wiring separation
+
+Domain classes (repositories, services, table definitions) stay **pure Dart** — no Riverpod imports in the class file. Riverpod imports live in a thin sibling provider file.
+
+```
+features/user/data/
+  user_repository.dart            # plain class with constructor injection
+  user_repository_provider.dart   # @riverpod factory wiring it up
+```
+
+This keeps the class layer importable from non-Riverpod contexts (tests, isolates, CLI tooling) and confines Riverpod to the wiring layer.
+
+---
+
+## Proposed but not yet decided
+
+These were sketched but deferred until a feature actually motivates them. Revisit when relevant.
+
+### `core/` sub-layout (proposed sketch)
+
+```
+lib/core/
+  network/
+    dio_provider.dart           # Dio singleton + base config
+    interceptors/               # talker logger, auth, error transform
+    api_exception.dart          # typed exceptions translated from DioException
+  database/
+    app_database.dart           # Drift database (schema registry)
+    app_database_provider.dart
+    converters/                 # shared TypeConverters (if any)
+  router/
+    app_router.dart             # auto_route config
+    app_router_provider.dart
+    guards/                     # only as needed
+  theme/
+    app_theme.dart              # light/dark ThemeData builders
+    app_colors.dart             # semantic colour tokens
+    app_typography.dart         # text style scale
+  logging/
+    talker_provider.dart
+  errors/
+    failure.dart                # sealed typed exceptions
+  extensions/                   # BuildContext extensions
+  constants/                    # only if we actually have shared constants
+```
+
+This is a sketch — only the sub-folders backing actual features should be created.
+
+### Drift table placement (recommended, not locked)
+
+Tables co-located in `features/<feature>/data/tables/`, registered centrally in `core/database/app_database.dart`. Keeps feature-first consistent; schema stays composable.
+
+### Failure handling (recommended, not locked)
+
+Typed exceptions (`ApiException`, `DatabaseException`, `AuthException` — sealed) thrown from repositories; notifiers wrap calls in `AsyncValue.guard`. **No `Result<T, Failure>` type** — too much ceremony for too little gain in a Riverpod-first codebase.
+
+### Logging library (recommended, not locked)
+
+`talker` over `logger`, for its first-party Dio and Riverpod integrations and in-app log viewer.
+
+---
+
+## Open questions / future iterations
+
+Items to revisit when the relevant feature work begins. Not exhaustive — append as new questions surface.
+
+- **Flavours** — `main_dev.dart` / `main_staging.dart` / `main_prod.dart` + native build configuration. Add when a real environment-specific config motivates it.
+- **Theming approach** — Material 3 with seed colour vs. hand-tuned design tokens; light/dark/system; semantic colour tokens vs. named-colour constants.
+- **Linting** — `analysis_options.yaml` baseline (`flutter_lints` vs `very_good_analysis` vs custom). Custom lint packages (e.g. `custom_lint`, `riverpod_lint`).
+- **Code generation pipeline** — `build_runner` config, watch mode, incremental builds. Likely needs `freezed` + `json_serializable` + `riverpod_generator` + `auto_route_generator` + `drift_dev`.
+- **Localisation** — `flutter_localizations` + `intl` vs. `slang`. Folder placement of `.arb` / locale files.
+- **Environment config** — `.env` strategy (`flutter_dotenv` vs. `--dart-define-from-file`).
+- **Persistence beyond Drift** — `shared_preferences` / `flutter_secure_storage` provider scaffolding.
+- **Auth scaffolding** — token storage, refresh interceptor, auth state provider, route guards.
+- **Mason brick variables** — which decisions become user-facing brick variables (`use_drift: y/n`, app name, package id, organisation, etc.) vs. always-on defaults.
+- **Mason hooks** — `pre_gen` / `post_gen` for tasks like running `flutter pub get`, initial codegen.
+- **Tests** — testing approach for repositories, notifiers, widgets, and golden tests. To be discussed before any test scaffolding is added (per user preference: ask before including tests in plans).
+- **CI** — lint/test/build pipeline. Out of scope until one is needed.
+
+---
+
+## How to use this document
+
+When starting work on a new piece of the template:
+
+1. **Read the relevant section above** — it may already lock in a decision.
+2. **If extending**, update this document in the same change that adds the feature.
+3. **If a "Proposed but not decided" item now needs resolving**, brainstorm it explicitly, then move it to "Decided foundations" with the rationale.
+4. **Append new open questions** as they emerge. Don't pre-answer questions that aren't blocking current work.
