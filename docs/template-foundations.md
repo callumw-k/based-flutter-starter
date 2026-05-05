@@ -23,6 +23,7 @@ Anything decided here should be defensible as something we'd want in **every** n
 | HTTP | **dio** | |
 | Local database | **drift** | |
 | Logging | **talker** (recommended; not formally picked) | First-class `talker_dio_logger` and `talker_riverpod_logger` integrations made it the obvious match for the stack. |
+| Theming | **flex_seed_scheme** | Better seeded `ColorScheme` generation than vanilla M3, without committing the whole theme architecture to a third-party API. `flex_color_scheme` (the larger sibling) was considered but rejected as too much dependency lock-in for a long-lived template. |
 
 **Explicitly dropped:** `get_it`, `injectable`. Riverpod's providers cover DI with stronger ergonomics (scope-based test overrides, no global registry to reset, type safety). Stacking both was duplicative and added another `build_runner` step for no real gain.
 
@@ -100,14 +101,19 @@ void main() => bootstrap(() => const App());
 ```dart
 import 'package:flutter/material.dart';
 
+import 'core/theme/app_theme.dart';
+
 class App extends StatelessWidget {
   const App({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(
+    return MaterialApp(
       title: 'App',
-      home: Scaffold(
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      themeMode: ThemeMode.system,
+      home: const Scaffold(
         body: Center(child: Text('It works.')),
       ),
     );
@@ -115,7 +121,7 @@ class App extends StatelessWidget {
 }
 ```
 
-`MaterialApp` (not `MaterialApp.router`) is used for now — switch to the router constructor when `auto_route` lands. No theme is wired yet — added when the theme decisions are made. The placeholder home (`'It works.'`) exists only to confirm the app boots; it gets replaced as soon as a router and an initial route exist.
+`MaterialApp` (not `MaterialApp.router`) is used for now — switch to the router constructor when `auto_route` lands. The placeholder home (`'It works.'`) exists only to confirm the app boots; it gets replaced as soon as a router and an initial route exist.
 
 Flavour-aware entrypoints (`main_dev.dart`, `main_prod.dart`, etc.) are a deliberate next step, not a default.
 
@@ -129,6 +135,50 @@ Flavour-aware entrypoints (`main_dev.dart`, `main_prod.dart`, etc.) are a delibe
 | Conditional caching ("alive once loaded") | `ref.keepAlive()` inside the provider | Riverpod 3 idiom for upgrading lifecycle on success. |
 
 **Heuristic:** if auto-disposing breaks something *real* (reopened connections, lost in-flight work, re-init of expensive interceptors), use `keepAlive: true`. If it just means slightly more allocation, leave it auto-dispose.
+
+### Theming
+
+`flex_seed_scheme` generates the `ColorScheme`; `ThemeData` is otherwise vanilla. Both light and dark are wired, with `ThemeMode.system` selecting between them.
+
+**Current `lib/core/theme/app_theme.dart`:**
+
+```dart
+import 'package:flex_seed_scheme/flex_seed_scheme.dart';
+import 'package:flutter/material.dart';
+
+class AppTheme {
+  const AppTheme._();
+
+  static const Color _primary = Color(0xFF401596);
+  static const Color _secondary = Color(0xFF625B71);
+  static const Color _tertiary = Color(0xFF7D5260);
+
+  static ThemeData light() => _build(Brightness.light);
+  static ThemeData dark() => _build(Brightness.dark);
+
+  static ThemeData _build(Brightness brightness) {
+    final scheme = SeedColorScheme.fromSeeds(
+      brightness: brightness,
+      primaryKey: _primary,
+      secondaryKey: _secondary,
+      tertiaryKey: _tertiary,
+      tones: FlexTones.vivid(brightness),
+    );
+    return ThemeData(colorScheme: scheme);
+  }
+}
+```
+
+`FlexTones.vivid` is used to produce a more saturated mapping than the default M3 tones — adjust to `.material`, `.jolly`, `.candyPop`, etc. per project taste.
+
+**Conventions and pending additions:**
+
+- Seed colours are hex constants (`_primary`, `_secondary`, `_tertiary`). In the Mason brick these become templated values.
+- `errorKey` is not set — `SeedColorScheme.fromSeeds` falls back to a sensible default. Add an explicit error key only when brand requires it.
+- No component sub-themes (`AppBarTheme`, `CardTheme`, `InputDecorationTheme`) yet — add per concrete need rather than upfront.
+- `app_colors.dart` (semantic tokens like `success`/`warning`) and `app_typography.dart` are deferred until a real screen needs them.
+- Theme-mode persistence (e.g. user-toggleable light/dark) is deferred — currently follows OS via `ThemeMode.system`.
+- A `BuildContext` extension (`context.colors`, `context.textTheme`) can be added later in `lib/core/extensions/` once enough call sites justify it.
 
 ### Class-vs-wiring separation
 
@@ -197,7 +247,6 @@ Typed exceptions (`ApiException`, `DatabaseException`, `AuthException` — seale
 Items to revisit when the relevant feature work begins. Not exhaustive — append as new questions surface.
 
 - **Flavours** — `main_dev.dart` / `main_staging.dart` / `main_prod.dart` + native build configuration. Add when a real environment-specific config motivates it.
-- **Theming approach** — Material 3 with seed colour vs. hand-tuned design tokens; light/dark/system; semantic colour tokens vs. named-colour constants.
 - **Linting** — `analysis_options.yaml` baseline (`flutter_lints` vs `very_good_analysis` vs custom). Custom lint packages (e.g. `custom_lint`, `riverpod_lint`).
 - **Code generation pipeline** — `build_runner` config, watch mode, incremental builds. Likely needs `freezed` + `json_serializable` + `riverpod_generator` + `auto_route_generator` + `drift_dev`.
 - **Localisation** — `flutter_localizations` + `intl` vs. `slang`. Folder placement of `.arb` / locale files.
