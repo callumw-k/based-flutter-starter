@@ -17,6 +17,11 @@ dependencies:
   flutter_riverpod: ^3.3.1
   riverpod_annotation: ^4.0.2
   dio: ^5.9.2
+  freezed_annotation: ^3.1.0
+  json_annotation: ^4.11.0
+  drift: ^2.31.0
+  drift_flutter: ^0.2.8
+  path_provider: ^2.1.5
 
 dev_dependencies:
   flutter_test:
@@ -24,6 +29,9 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   riverpod_generator: ^4.0.3
   build_runner: ^2.15.0
+  freezed: ^3.2.5
+  json_serializable: ^6.13.0
+  drift_dev: ^2.31.0
 
 flutter:
   uses-material-design: true

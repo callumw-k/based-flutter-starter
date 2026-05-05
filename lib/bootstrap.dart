@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 Future<void> bootstrap(Widget Function() builder) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -14,5 +15,5 @@ Future<void> bootstrap(Widget Function() builder) async {
     return true;
   };
 
-  runApp(builder());
+  runApp(ProviderScope(child: builder()));
 }

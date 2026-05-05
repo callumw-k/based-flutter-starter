@@ -62,6 +62,7 @@ Three files, three responsibilities:
 import 'dart:ui';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 Future<void> bootstrap(Widget Function() builder) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -75,7 +76,7 @@ Future<void> bootstrap(Widget Function() builder) async {
     return true;
   };
 
-  runApp(builder());
+  runApp(ProviderScope(child: builder()));
 }
 ```
 
@@ -83,7 +84,6 @@ Future<void> bootstrap(Widget Function() builder) async {
 
 **Pending additions** (each waits until its dependency lands):
 
-- Wrap `builder()` in `ProviderScope` once `flutter_riverpod` is added.
 - Replace `FlutterError.presentError(details)` and `debugPrint(...)` with talker calls once the logger is added.
 - Async pre-app setup (e.g. opening the Drift database, restoring auth) — slot in before `runApp`.
 
@@ -178,7 +178,128 @@ class AppTheme {
 - No component sub-themes (`AppBarTheme`, `CardTheme`, `InputDecorationTheme`) yet — add per concrete need rather than upfront. `app_theme.dart` carries an inline example showing the convention: private helper methods on `AppTheme` (e.g. `_filledButtonTheme(ColorScheme scheme)`) slotted into the `ThemeData(...)` constructor in `_build`. Once the file accumulates many helpers (~8+), split to per-component files under `lib/core/theme/components/`.
 - `app_colors.dart` (semantic tokens like `success`/`warning`) and `app_typography.dart` are deferred until a real screen needs them.
 - Theme-mode persistence (e.g. user-toggleable light/dark) is deferred — currently follows OS via `ThemeMode.system`.
+- `SystemUiOverlayStyle` / edge-to-edge configuration is deferred. Flutter's defaults plus `AppBar`'s automatic overlay style are sufficient until a real screen breaks under them (custom background, fullscreen hero, no AppBar). When wired, the pattern is: global `SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge)` + transparent overlay in `bootstrap`, plus `AppBarTheme.systemOverlayStyle` per brightness in `_build`.
 - A `BuildContext` extension (`context.colors`, `context.textTheme`) can be added later in `lib/core/extensions/` once enough call sites justify it.
+
+### Environment configuration
+
+Environment values come from compile-time constants via `--dart-define` or `--dart-define-from-file`. No runtime asset loading, no third-party package, no risk of bundling a `.env` into the app archive.
+
+A typed wrapper consolidates env reads in one place so consumers never call `String.fromEnvironment` directly:
+
+```dart
+// lib/core/env/env.dart
+class Env {
+  const Env._();
+
+  static const String apiBaseUrl = String.fromEnvironment('API_BASE_URL');
+}
+```
+
+Run with values supplied either as individual flags:
+```
+flutter run --dart-define=API_BASE_URL=https://api.example.com
+```
+or via JSON file:
+```
+flutter run --dart-define-from-file=env/dev.json
+```
+
+Per-environment JSON files (`env/dev.json`, `env/staging.json`, `env/prod.json`) are added when a project actually has multiple environments — not pre-scaffolded.
+
+### Networking — Dio provider
+
+Dio lives behind a `keepAlive` Riverpod provider, configured from `Env`. This is the canonical "infrastructure singleton via Riverpod" pattern in this template.
+
+```dart
+// lib/core/network/dio_provider.dart
+import 'package:dio/dio.dart';
+import 'package:flutter_reference/core/env/env.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part 'dio_provider.g.dart';
+
+@Riverpod(keepAlive: true)
+Dio dio(Ref ref) {
+  final dio = Dio(
+    BaseOptions(
+      baseUrl: Env.apiBaseUrl,
+      connectTimeout: const Duration(seconds: 30),
+      receiveTimeout: const Duration(seconds: 30),
+    ),
+  );
+  ref.onDispose(dio.close);
+  return dio;
+}
+```
+
+After editing this file (or any other codegen-annotated file), regenerate with:
+```
+dart run build_runner build --delete-conflicting-outputs
+```
+or in watch mode:
+```
+dart run build_runner watch --delete-conflicting-outputs
+```
+
+**Pending additions** (added when concretely needed):
+
+- Interceptors in `lib/core/network/interceptors/` — `talker_dio_logger` once talker lands; auth-token interceptor once auth exists; retry/error-translation as needs surface.
+- `api_exception.dart` for typed exceptions translated from `DioException`, used by repositories so `AsyncValue.guard` can carry them cleanly.
+- `dio_lint`/`riverpod_lint`/`custom_lint` packages — recommended dev_dependencies but not required.
+
+### Local database — Drift
+
+Drift is opened via `drift_flutter`'s `driftDatabase()` helper, which handles platform-specific connection setup (NativeDatabase on mobile/desktop, WasmDatabase on web). The `AppDatabase` class is pure Drift; the Riverpod provider sits in a sibling file.
+
+```dart
+// lib/core/database/app_database.dart
+import 'package:drift/drift.dart';
+import 'package:drift_flutter/drift_flutter.dart';
+
+part 'app_database.g.dart';
+
+@DriftDatabase(tables: [])
+class AppDatabase extends _$AppDatabase {
+  AppDatabase() : super(driftDatabase(name: 'app_database'));
+
+  @override
+  int get schemaVersion => 1;
+}
+```
+
+```dart
+// lib/core/database/app_database_provider.dart
+import 'package:flutter_reference/core/database/app_database.dart';
+import 'package:riverpod_annotation/riverpod_annotation.dart';
+
+part 'app_database_provider.g.dart';
+
+@Riverpod(keepAlive: true)
+AppDatabase appDatabase(Ref ref) {
+  final db = AppDatabase();
+  ref.onDispose(db.close);
+  return db;
+}
+```
+
+**Conventions:**
+
+- **Tables are co-located with their feature** (`lib/features/<feature>/data/tables/<table>.dart`) and registered in `AppDatabase`'s `@DriftDatabase(tables: [...])` annotation. No central `tables/` folder under `core/`.
+- **Schema versioning:** `schemaVersion` starts at `1` and increments per breaking schema change. `MigrationStrategy` is scaffolded with explicit `onCreate`, no-op `onUpgrade` (with a comment block describing how to switch to `stepByStep` once a v2 exists), and `beforeOpen` that enables SQLite foreign keys (`PRAGMA foreign_keys = ON`) — drift's #1 correctness tip since SQLite has them off by default.
+- **Migrations workflow** (when v2 ships):
+  1. `dart run drift_dev schema dump lib/core/database/app_database.dart drift_schemas/` — dumps the *current* schema to JSON.
+  2. `dart run drift_dev schema steps drift_schemas/ lib/core/database/schema_versions.dart` — generates typed `Schema1`/`Schema2`/... helpers.
+  3. Replace the no-op `onUpgrade` body with `stepByStep(from1To2: (m, schema) async { ... })(m, from, to)`.
+  4. Optionally use drift's schema verifier in tests to catch migration bugs before release.
+- **DAOs:** add `@DriftAccessor` per-feature DAOs (in the feature's `data/` folder) when a feature accumulates more than a handful of queries. Avoid central DAOs in `core/`.
+- **Codegen:** changes to tables/database/DAO files require `dart run build_runner build --delete-conflicting-outputs` (or `watch`) to regenerate `.g.dart` files.
+
+**Pending additions** (added when concretely needed):
+
+- Web support: when targeting web, run `dart run drift_flutter:setup` (or whatever the current command is) to copy `sqlite3.wasm` and the worker into `web/`.
+- Type converters in `lib/core/database/converters/` — add when first non-primitive column type appears (e.g. `DateTime` JSON, sealed enums).
+- Migration helpers / schema dumps via `dart run drift_dev schema dump` once schema evolves.
 
 ### Class-vs-wiring separation
 
