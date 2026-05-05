@@ -9,6 +9,7 @@ class AppTheme {
   static const Color _tertiary = Color(0xFF7D5260);
 
   static ThemeData light() => _build(Brightness.light);
+
   static ThemeData dark() => _build(Brightness.dark);
 
   static ThemeData _build(Brightness brightness) {
@@ -22,3 +23,21 @@ class AppTheme {
     return ThemeData(colorScheme: scheme);
   }
 }
+
+// Component sub-themes are added as private helpers and slotted into the
+// ThemeData below. Reference `scheme.*` colours so light and dark inherit
+// the same overrides correctly. Example:
+//
+//   return ThemeData(
+//     colorScheme: scheme,
+//     filledButtonTheme: _filledButtonTheme(scheme),
+//   );
+//
+//   static FilledButtonThemeData _filledButtonTheme(ColorScheme scheme) =>
+//       FilledButtonThemeData(
+//         style: FilledButton.styleFrom(
+//           minimumSize: const Size(0, 48),
+//           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+//           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+//         ),
+//       );

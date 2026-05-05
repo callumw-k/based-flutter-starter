@@ -175,7 +175,7 @@ class AppTheme {
 
 - Seed colours are hex constants (`_primary`, `_secondary`, `_tertiary`). In the Mason brick these become templated values.
 - `errorKey` is not set — `SeedColorScheme.fromSeeds` falls back to a sensible default. Add an explicit error key only when brand requires it.
-- No component sub-themes (`AppBarTheme`, `CardTheme`, `InputDecorationTheme`) yet — add per concrete need rather than upfront.
+- No component sub-themes (`AppBarTheme`, `CardTheme`, `InputDecorationTheme`) yet — add per concrete need rather than upfront. `app_theme.dart` carries an inline example showing the convention: private helper methods on `AppTheme` (e.g. `_filledButtonTheme(ColorScheme scheme)`) slotted into the `ThemeData(...)` constructor in `_build`. Once the file accumulates many helpers (~8+), split to per-component files under `lib/core/theme/components/`.
 - `app_colors.dart` (semantic tokens like `success`/`warning`) and `app_typography.dart` are deferred until a real screen needs them.
 - Theme-mode persistence (e.g. user-toggleable light/dark) is deferred — currently follows OS via `ThemeMode.system`.
 - A `BuildContext` extension (`context.colors`, `context.textTheme`) can be added later in `lib/core/extensions/` once enough call sites justify it.
