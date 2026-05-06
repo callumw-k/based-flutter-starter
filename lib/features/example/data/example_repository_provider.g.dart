@@ -54,4 +54,4 @@ final class ExampleRepositoryProvider
   }
 }
 
-String _$exampleRepositoryHash() => r'c112b7c8d02330f43fd6a6a1a9df86ee505daf7f';
+String _$exampleRepositoryHash() => r'8e7a0441fbd1e24e37ae83816930400c10e6dd35';
