@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_reference/core/logging/talker.dart';
 import 'package:flutter_reference/features/example/presentation/example_list.dart';
 import 'package:flutter_reference/features/example/presentation/example_sync.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,16 +35,46 @@ class ExampleListScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: list.when(
-        data: (rows) => rows.isEmpty
-            ? const Center(child: Text('No examples yet.'))
-            : ListView.builder(
-                itemCount: rows.length,
-                itemBuilder: (_, i) =>
-                    ListTile(title: Text(rows[i].name), subtitle: Text(rows[i].createdAt.toString())),
-              ),
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => Center(child: Text('Error: $e')),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Wrap(
+              spacing: 8,
+              children: [
+                OutlinedButton(
+                  onPressed: () => talker.info('Test info log'),
+                  child: const Text('info'),
+                ),
+                OutlinedButton(
+                  onPressed: () => talker.debug('Test debug log'),
+                  child: const Text('debug'),
+                ),
+                OutlinedButton(
+                  onPressed: () => talker.error(
+                    'Test error log',
+                    Exception('Demo exception'),
+                    StackTrace.current,
+                  ),
+                  child: const Text('error'),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: list.when(
+              data: (rows) => rows.isEmpty
+                  ? const Center(child: Text('No examples yet.'))
+                  : ListView.builder(
+                      itemCount: rows.length,
+                      itemBuilder: (_, i) =>
+                          ListTile(title: Text(rows[i].name), subtitle: Text(rows[i].createdAt.toString())),
+                    ),
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(child: Text('Error: $e')),
+            ),
+          ),
+        ],
       ),
     );
   }

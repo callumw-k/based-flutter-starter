@@ -22,6 +22,9 @@ dependencies:
   drift_flutter: ^0.2.8
   path_provider: ^2.1.5
   talker: ^5.1.17
+  talker_dio_logger: ^5.1.17
+  talker_riverpod_logger: ^5.1.17
+  talker_flutter: ^5.1.17
 
 dev_dependencies:
   flutter_test:

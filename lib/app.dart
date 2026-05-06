@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_reference/features/example/presentation/screens/example_list_screen.dart';
 
 import 'core/theme/app_theme.dart';
 
@@ -12,17 +13,7 @@ class App extends StatelessWidget {
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       themeMode: ThemeMode.system,
-      home: Scaffold(
-        body: Center(
-          child: Column(
-            mainAxisAlignment: .center,
-            children: [
-              const Text('It works.'),
-              FilledButton(onPressed: () {}, child: const Text("Hello")),
-            ],
-          ),
-        ),
-      ),
+      home: const ExampleListScreen(),
     );
   }
 }

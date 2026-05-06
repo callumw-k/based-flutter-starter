@@ -22,7 +22,7 @@ Anything decided here should be defensible as something we'd want in **every** n
 | Routing | **auto_route** | Chosen for typed nested routes via codegen. (go_router considered; not picked.) |
 | HTTP | **dio** | |
 | Local database | **drift** | |
-| Logging | **talker** (recommended; not formally picked) | First-class `talker_dio_logger` and `talker_riverpod_logger` integrations made it the obvious match for the stack. |
+| Logging | **talker** (`talker_flutter` + `talker_dio_logger` + `talker_riverpod_logger`) | Single sink for framework errors, uncaught zone errors, provider lifecycle, and Dio request/response. |
 | Theming | **flex_seed_scheme** | Better seeded `ColorScheme` generation than vanilla M3, without committing the whole theme architecture to a third-party API. `flex_color_scheme` (the larger sibling) was considered but rejected as too much dependency lock-in for a long-lived template. |
 
 **Explicitly dropped:** `get_it`, `injectable`. Riverpod's providers cover DI with stronger ergonomics (scope-based test overrides, no global registry to reset, type safety). Stacking both was duplicative and added another `build_runner` step for no real gain.
@@ -62,21 +62,28 @@ Three files, three responsibilities:
 import 'dart:ui';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_reference/core/logging/talker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:talker_riverpod_logger/talker_riverpod_logger.dart';
 
 Future<void> bootstrap(Widget Function() builder) async {
   WidgetsFlutterBinding.ensureInitialized();
 
   FlutterError.onError = (details) {
-    FlutterError.presentError(details);
+    talker.handle(details.exception, details.stack, details.summary.toString());
   };
 
   PlatformDispatcher.instance.onError = (error, stack) {
-    debugPrint('Uncaught error: $error\n$stack');
+    talker.handle(error, stack);
     return true;
   };
 
-  runApp(ProviderScope(child: builder()));
+  runApp(
+    ProviderScope(
+      observers: [TalkerRiverpodObserver(talker: talker)],
+      child: builder(),
+    ),
+  );
 }
 ```
 
@@ -84,7 +91,6 @@ Future<void> bootstrap(Widget Function() builder) async {
 
 **Pending additions** (each waits until its dependency lands):
 
-- Replace `FlutterError.presentError(details)` and `debugPrint(...)` with talker calls once the logger is added.
 - Async pre-app setup (e.g. opening the Drift database, restoring auth) — slot in before `runApp`.
 
 **Current `main.dart`:**
@@ -234,7 +240,9 @@ Dio lives behind a keep-alive `Provider`, configured from `Env`. Canonical "infr
 // lib/core/network/dio_provider.dart
 import 'package:dio/dio.dart';
 import 'package:flutter_reference/core/env/env.dart';
+import 'package:flutter_reference/core/logging/talker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:talker_dio_logger/talker_dio_logger.dart';
 
 final dioProvider = Provider<Dio>((ref) {
   final dio = Dio(
@@ -244,17 +252,57 @@ final dioProvider = Provider<Dio>((ref) {
       receiveTimeout: const Duration(seconds: 30),
     ),
   );
+  dio.interceptors.add(
+    TalkerDioLogger(
+      talker: talker,
+      settings: const TalkerDioLoggerSettings(
+        printErrorMessage: true,
+        printErrorData: true,
+        printRequestHeaders: kDebugMode,
+        printResponseHeaders: kDebugMode,
+        printRequestData: kDebugMode,
+        printResponseData: kDebugMode,
+        printResponseMessage: kDebugMode,
+        printErrorHeaders: kDebugMode,
+      ),
+    ),
+  );
   ref.onDispose(dio.close);
   return dio;
 });
 ```
 
-`Provider`'s default constructor is keep-alive — matches "infrastructure singleton" lifecycle. No `build_runner` step needed for Riverpod itself; only `drift_dev`, `freezed`, `json_serializable`, and `drift_dev` consumers still require codegen.
+`Provider`'s default constructor is keep-alive — matches "infrastructure singleton" lifecycle. `TalkerDioLogger` is wired inline for now; if/when more interceptors land, extract them to `lib/core/network/interceptors/` and add via `dio.interceptors.addAll([...])`. No `build_runner` step needed for Riverpod itself; only `freezed`, `json_serializable`, and `drift_dev` consumers still require codegen.
+
+**Logger verbosity is gated by `kDebugMode`.** In debug builds everything logs (headers, request bodies, response bodies, response messages). In release builds only `printErrorMessage` and `printErrorData` remain on, plus the always-on request URL line. Rationale: error status + error body are diagnostic gold even in production (helps reproduce bugs from user-uploaded logs) and rarely contain auth tokens; everything else can leak. If a real production deployment needs to redact specific fields (e.g. mask Authorization headers in dev too), use `TalkerDioLoggerSettings(requestFilter: ...)` / `responseFilter: ...`.
 
 **Pending additions** (added when concretely needed):
 
-- Interceptors in `lib/core/network/interceptors/` — `talker_dio_logger` once talker is wired; auth-token interceptor once auth exists; retry/error-translation as needs surface.
+- Auth-token interceptor once auth exists.
+- Retry/error-translation interceptors as needs surface.
 - `api_exception.dart` for typed exceptions translated from `DioException`, used by repositories so `AsyncValue.guard` can carry them cleanly.
+
+### Logging — Talker
+
+`talker` is the single sink for all logs across the app: framework errors, uncaught zone errors, provider lifecycle, and Dio request/response. Three integrations are wired:
+
+- **`FlutterError.onError`** + **`PlatformDispatcher.instance.onError`** call `talker.handle(...)` from `bootstrap.dart`, replacing the earlier `debugPrint` and `FlutterError.presentError` placeholders.
+- **`TalkerRiverpodObserver`** is passed to `ProviderScope.observers`, so every provider built / disposed / failed event lands in talker.
+- **`TalkerDioLogger`** is wired inline as the first interceptor on `dioProvider`, so every request, response, and Dio error is logged structurally.
+
+**`lib/core/logging/talker.dart`:**
+
+```dart
+import 'package:talker_flutter/talker_flutter.dart';
+
+final talker = TalkerFlutter.init();
+```
+
+**Loggers are global, not provided.** Don't put `talker` behind a Riverpod provider. Logging is a universally-accessed side effect (like `print`), not a scoped dependency — repositories, utility functions, isolates, and bootstrap-level error handlers all need access without `ref`. Threading a logger through DI is friction with no real testability benefit (most teams don't mock loggers anyway). Same exception applies to other "process-wide constants" that aren't real DI targets.
+
+**Tuning noise:** default settings log every event. Tune via `TalkerSettings`, `TalkerRiverpodLoggerSettings`, `TalkerDioLoggerSettings` once volume becomes a problem in real use. Particularly worth knowing: `TalkerRiverpodLoggerSettings(printProviderAdded: false, printProviderUpdated: false)` cuts the bulk of provider-lifecycle noise.
+
+**Pending:** in-app log viewer (`TalkerScreen` from `talker_flutter`) for debug builds. Tracked in `docs/pending.md`.
 
 ### Local database — Drift
 
