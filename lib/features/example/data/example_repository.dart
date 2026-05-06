@@ -1,0 +1,33 @@
+import 'package:drift/drift.dart';
+import 'package:flutter_reference/core/database/app_database.dart';
+import 'package:flutter_reference/features/example/data/tables/example.dart';
+
+class ExampleRepository {
+  ExampleRepository(this._db);
+
+  final AppDatabase _db;
+
+  Stream<List<ExampleData>> watchAll() {
+    return _db.select(_db.example).watch();
+  }
+
+  Future<ExampleData?> getById(int id) {
+    return (_db.select(_db.example)..where((t) => t.id.equals(id)))
+        .getSingleOrNull();
+  }
+
+  Future<int> create({required String name}) {
+    return _db.into(_db.example).insert(
+      ExampleCompanion.insert(name: name),
+    );
+  }
+
+  Future<int> updateName(int id, String name) {
+    return (_db.update(_db.example)..where((t) => t.id.equals(id)))
+        .write(ExampleCompanion(name: Value(name)));
+  }
+
+  Future<int> deleteById(int id) {
+    return (_db.delete(_db.example)..where((t) => t.id.equals(id))).go();
+  }
+}
