@@ -241,6 +241,7 @@ Dio lives behind a keep-alive `Provider`, configured from `Env`. Canonical "infr
 import 'package:dio/dio.dart';
 import 'package:flutter_reference/core/env/env.dart';
 import 'package:flutter_reference/core/logging/talker.dart';
+import 'package:flutter_reference/core/network/interceptors/api_exception_interceptor.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:talker_dio_logger/talker_dio_logger.dart';
 
@@ -252,6 +253,7 @@ final dioProvider = Provider<Dio>((ref) {
       receiveTimeout: const Duration(seconds: 30),
     ),
   );
+  dio.interceptors.add(const ApiExceptionInterceptor());
   dio.interceptors.add(
     TalkerDioLogger(
       talker: talker,
@@ -279,8 +281,62 @@ final dioProvider = Provider<Dio>((ref) {
 **Pending additions** (added when concretely needed):
 
 - Auth-token interceptor once auth exists.
-- Retry/error-translation interceptors as needs surface.
-- `api_exception.dart` for typed exceptions translated from `DioException`, used by repositories so `AsyncValue.guard` can carry them cleanly.
+- Retry interceptor (transient 5xx + timeouts) — separate concern from translation, deferred until first real flake bites.
+- Request cancellation pattern (`CancelToken` attached via `ref.onDispose`).
+
+### Error model — typed `ApiException`
+
+Repositories and notifiers throw a sealed `ApiException` rather than `DioException` or raw strings. Consumers (UI, sync providers, route guards) branch on the subtype to drive UX — offline banner for `NetworkException`, sign-in redirect for `AuthException`, inline field errors for `ValidationException`, retry CTA for `ServerException`.
+
+**`lib/core/errors/api_exception.dart`:**
+
+```dart
+sealed class ApiException implements Exception {
+  const ApiException({required this.message, this.statusCode, this.cause, this.stackTrace});
+
+  final String message;
+  final int? statusCode;
+  final Object? cause;
+  final StackTrace? stackTrace;
+}
+
+final class NetworkException extends ApiException { ... }    // timeouts, connection failures, bad cert
+final class AuthException extends ApiException { ... }        // 401, 403
+final class ValidationException extends ApiException { ... }  // 422 (with optional fieldErrors map)
+final class ServerException extends ApiException { ... }      // 5xx
+final class UnknownException extends ApiException { ... }     // fallback / cancellations / unclassified
+```
+
+`sealed` ensures the consumer's `switch` is exhaustive — adding a new subtype later forces every consumer to handle it.
+
+**Translation lives in a single Dio interceptor.** `lib/core/network/interceptors/api_exception_interceptor.dart` maps `DioException` → `ApiException` based on `DioExceptionType` and HTTP status, then rejects with a `DioException` carrying the typed exception in its `.error` field. A small `DioExceptionToApi` extension on `DioException` performs the unwrap so repositories don't have to know about the wrapping detail:
+
+```dart
+Future<void> refreshAll() async {
+  try {
+    final response = await _dio.get<List<dynamic>>('/examples');
+    // ...
+  } on DioException catch (e) {
+    throw e.toApiException();
+  }
+}
+```
+
+**Interceptor ordering matters.** `ApiExceptionInterceptor` is registered **before** `TalkerDioLogger`. Dio runs error interceptors in reverse order, so the logger fires first on errors and sees the original `DioException` (full status, headers, body) before the translation layer wraps it for consumers.
+
+**Why this shape:**
+
+- **Sealed + named subtypes over a single typed enum** — switching on `is ValidationException` lets each branch destructure the fields it needs (e.g. `fieldErrors`); a flat enum can't carry per-variant data without an awkward sidecar.
+- **Translation in an interceptor, not per-call-site** — repositories don't litter every method with status-code mapping logic. Each repo method only adds a 3-line `try/on DioException/throw e.toApiException()` boundary.
+- **Wrapping (not throwing) inside the interceptor** — `handler.reject(DioException(..., error: apiException))` keeps Dio's contract intact (callers still see a `DioException`), and the unwrap extension makes the typed exception trivially recoverable. Throwing directly from `onError` works but bypasses Dio's error handling chain in ways that interact badly with retry interceptors.
+- **`fieldErrors` shape (`Map<String, List<String>>?`)** — common Laravel/Django/Rails convention for 422 bodies. The extractor is permissive: missing `errors` key → `null`, scalar values coerced to single-element lists.
+
+**Repositories don't catch what they can't handle.** Other database/parsing exceptions bubble unchanged — `AsyncValue.guard` and the bootstrap-level error handlers will catch them. Only the `DioException` boundary needs translation.
+
+**Pending additions** (added when concretely needed):
+
+- `DatabaseException` sealed hierarchy if drift errors start needing UX-level distinction (constraint violation vs. disk full vs. corrupted DB). For now, drift's exceptions bubble as-is.
+- Per-error-type UI patterns — offline banner, sign-in redirect, retry CTA. Wired into screens once auth and routing exist.
 
 ### Logging — Talker
 
@@ -416,10 +472,6 @@ This is a sketch — only the sub-folders backing actual features should be crea
 ### Drift table placement (recommended, not locked)
 
 Tables co-located in `features/<feature>/data/tables/`, registered centrally in `core/database/app_database.dart`. Keeps feature-first consistent; schema stays composable.
-
-### Failure handling (recommended, not locked)
-
-Typed exceptions (`ApiException`, `DatabaseException`, `AuthException` — sealed) thrown from repositories; notifiers wrap calls in `AsyncValue.guard`. **No `Result<T, Failure>` type** — too much ceremony for too little gain in a Riverpod-first codebase.
 
 ### Logging library (recommended, not locked)
 

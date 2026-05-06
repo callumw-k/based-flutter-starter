@@ -25,6 +25,7 @@ dependencies:
   talker_dio_logger: ^5.1.17
   talker_riverpod_logger: ^5.1.17
   talker_flutter: ^5.1.17
+  auto_route: ^11.1.0
 
 dev_dependencies:
   flutter_test:
@@ -34,6 +35,7 @@ dev_dependencies:
   freezed: ^3.2.5
   json_serializable: ^6.13.0
   drift_dev: ^2.31.0
+  auto_route_generator: ^10.5.0
 
 flutter:
   uses-material-design: true

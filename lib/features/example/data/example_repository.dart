@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter_reference/core/database/app_database.dart';
+import 'package:flutter_reference/core/network/interceptors/api_exception_interceptor.dart';
 import 'package:flutter_reference/features/example/data/models/example_dto.dart';
 
 class ExampleRepository {
@@ -30,8 +31,13 @@ class ExampleRepository {
   }
 
   Future<void> refreshAll() async {
-    final response = await _dio.get<List<dynamic>>('/examples');
-    final dtos = (response.data ?? const []).map((j) => ExampleDto.fromJson(j as Map<String, dynamic>)).toList();
+    final List<ExampleDto> dtos;
+    try {
+      final response = await _dio.get<List<dynamic>>('/examples');
+      dtos = (response.data ?? const []).map((j) => ExampleDto.fromJson(j as Map<String, dynamic>)).toList();
+    } on DioException catch (e) {
+      throw e.toApiException();
+    }
 
     await _db.batch((b) {
       b.deleteAll(_db.example);

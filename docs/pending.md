@@ -14,7 +14,6 @@ _(none yet — add items here when actively working on them)_
 
 ## Networking & data layer
 
-- [ ] **Typed API exceptions** — sealed `ApiException` hierarchy in `lib/core/errors/api_exception.dart` (`NetworkException`, `AuthException`, `ValidationException`, `ServerException`, `UnknownException`). Plus a Dio interceptor that translates `DioException` → typed exceptions, so repositories can throw structured errors.
 - [ ] **Retry interceptor** — `dio_smart_retry` or hand-rolled exponential backoff for transient 5xx + timeouts.
 - [ ] **Request cancellation** — establish a `CancelToken` pattern; attach via `ref.onDispose` in providers that fire long-running requests.
 - [ ] **In-app log viewer** — `TalkerScreen` from `talker_flutter` for debug builds, gated behind a button or shake gesture.
