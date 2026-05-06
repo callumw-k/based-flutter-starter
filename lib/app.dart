@@ -1,19 +1,31 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_reference/features/example/presentation/screens/example_list_screen.dart';
+import 'package:flutter_reference/core/router/app_router_provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:talker_flutter/talker_flutter.dart';
 
+import 'core/logging/talker.dart';
 import 'core/theme/app_theme.dart';
 
-class App extends StatelessWidget {
+class App extends ConsumerStatefulWidget {
   const App({super.key});
 
   @override
+  ConsumerState<App> createState() => _AppState();
+}
+
+class _AppState extends ConsumerState<App> {
+  late final _routerConfig = ref
+      .read(appRouterProvider)
+      .config(navigatorObservers: () => [TalkerRouteObserver(talker)]);
+
+  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return MaterialApp.router(
       title: 'App',
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       themeMode: ThemeMode.system,
-      home: const ExampleListScreen(),
+      routerConfig: _routerConfig,
     );
   }
 }

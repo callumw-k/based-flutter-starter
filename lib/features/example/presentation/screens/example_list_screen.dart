@@ -1,9 +1,13 @@
+import 'package:auto_route/auto_route.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_reference/core/logging/talker.dart';
+import 'package:flutter_reference/core/router/app_router.dart';
 import 'package:flutter_reference/features/example/presentation/example_list.dart';
 import 'package:flutter_reference/features/example/presentation/example_sync.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+@RoutePage()
 class ExampleListScreen extends ConsumerWidget {
   const ExampleListScreen({super.key});
 
@@ -33,6 +37,12 @@ class ExampleListScreen extends ConsumerWidget {
                 : const Icon(Icons.refresh),
             onPressed: sync.isLoading ? null : () => ref.read(exampleSyncProvider.notifier).refresh(),
           ),
+          if (kDebugMode)
+            IconButton(
+              icon: const Icon(Icons.bug_report),
+              tooltip: 'Open log viewer',
+              onPressed: () => context.router.push(const LogViewerRoute()),
+            ),
         ],
       ),
       body: Column(
@@ -42,20 +52,10 @@ class ExampleListScreen extends ConsumerWidget {
             child: Wrap(
               spacing: 8,
               children: [
+                OutlinedButton(onPressed: () => talker.info('Test info log'), child: const Text('info')),
+                OutlinedButton(onPressed: () => talker.debug('Test debug log'), child: const Text('debug')),
                 OutlinedButton(
-                  onPressed: () => talker.info('Test info log'),
-                  child: const Text('info'),
-                ),
-                OutlinedButton(
-                  onPressed: () => talker.debug('Test debug log'),
-                  child: const Text('debug'),
-                ),
-                OutlinedButton(
-                  onPressed: () => talker.error(
-                    'Test error log',
-                    Exception('Demo exception'),
-                    StackTrace.current,
-                  ),
+                  onPressed: () => talker.error('Test error log', Exception('Demo exception'), StackTrace.current),
                   child: const Text('error'),
                 ),
               ],

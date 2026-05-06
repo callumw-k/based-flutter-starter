@@ -106,28 +106,33 @@ void main() => bootstrap(() => const App());
 
 ```dart
 import 'package:flutter/material.dart';
+import 'package:flutter_reference/core/router/app_router_provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/theme/app_theme.dart';
 
-class App extends StatelessWidget {
+class App extends ConsumerStatefulWidget {
   const App({super.key});
 
   @override
+  ConsumerState<App> createState() => _AppState();
+}
+
+class _AppState extends ConsumerState<App> {
+  late final _routerConfig = ref.read(appRouterProvider).config();
+
+  @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return MaterialApp.router(
       title: 'App',
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
       themeMode: ThemeMode.system,
-      home: const Scaffold(
-        body: Center(child: Text('It works.')),
-      ),
+      routerConfig: _routerConfig,
     );
   }
 }
 ```
-
-`MaterialApp` (not `MaterialApp.router`) is used for now — switch to the router constructor when `auto_route` lands. The placeholder home (`'It works.'`) exists only to confirm the app boots; it gets replaced as soon as a router and an initial route exist.
 
 Flavour-aware entrypoints (`main_dev.dart`, `main_prod.dart`, etc.) are a deliberate next step, not a default.
 
@@ -355,7 +360,7 @@ final talker = TalkerFlutter.init();
 
 **Tuning noise:** default settings log every event. Tune via `TalkerSettings`, `TalkerRiverpodLoggerSettings`, `TalkerDioLoggerSettings` once volume becomes a problem in real use. Particularly worth knowing: `TalkerRiverpodLoggerSettings(printProviderAdded: false, printProviderUpdated: false)` cuts the bulk of provider-lifecycle noise.
 
-**Pending:** in-app log viewer (`TalkerScreen` from `talker_flutter`) for debug builds. Tracked in `docs/pending.md`.
+**In-app log viewer.** `lib/core/logging/log_viewer_screen.dart` is a `@RoutePage()`-annotated wrapper around `TalkerScreen(talker: talker)` — registered in `AppRouter` as `LogViewerRoute`. A `kDebugMode`-gated `Icons.bug_report` AppBar action on `ExampleListScreen` pushes it via `context.router.push(const LogViewerRoute())`. Gated to debug only because shipping the full structured-log dump in a production build is a leak risk; promote behind a more deliberate trigger (shake gesture, hidden gesture in About screen) if a release-build viewer is ever needed.
 
 ### Local database — Drift
 
@@ -407,6 +412,63 @@ final appDatabaseProvider = Provider<AppDatabase>((ref) {
 - Web support: when targeting web, run `dart run drift_flutter:setup` (or whatever the current command is) to copy `sqlite3.wasm` and the worker into `web/`.
 - Type converters in `lib/core/database/converters/` — add when first non-primitive column type appears (e.g. `DateTime` JSON, sealed enums).
 - Migration helpers / schema dumps via `dart run drift_dev schema dump` once schema evolves.
+
+### Routing — auto_route
+
+`auto_route` provides typed routes via codegen. The router is owned by Riverpod, `MaterialApp.router` consumes it.
+
+**`lib/core/router/app_router.dart`:**
+
+```dart
+import 'package:auto_route/auto_route.dart';
+import 'package:flutter_reference/features/example/presentation/screens/example_list_screen.dart';
+
+part 'app_router.gr.dart';
+
+@AutoRouterConfig()
+class AppRouter extends RootStackRouter {
+  @override
+  List<AutoRoute> get routes => [
+    AutoRoute(page: ExampleListRoute.page, initial: true),
+  ];
+}
+```
+
+**`lib/core/router/app_router_provider.dart`:**
+
+```dart
+final appRouterProvider = Provider<AppRouter>((ref) => AppRouter());
+```
+
+Pure Dart router class, hand-written keep-alive `Provider` — same shape as `dioProvider` and `appDatabaseProvider`. No Riverpod imports in `app_router.dart` (class-vs-wiring rule).
+
+**Screens are annotated with `@RoutePage()`.** The annotation is what triggers `auto_route_generator` to emit the matching `*Route` class (e.g. `ExampleListRoute`) in `app_router.gr.dart`. Screen file imports `package:auto_route/auto_route.dart`. Run `dart run build_runner build --delete-conflicting-outputs` after adding/renaming an annotated screen.
+
+**`app.dart` is a `ConsumerStatefulWidget` and caches the `RouterConfig`:**
+
+```dart
+class _AppState extends ConsumerState<App> {
+  late final _routerConfig = ref.read(appRouterProvider).config();
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp.router(
+      ...
+      routerConfig: _routerConfig,
+    );
+  }
+}
+```
+
+`RootStackRouter.config()` returns a fresh `RouterConfig` (new `RouterDelegate` + `RouteInformationParser`) on each call. Computing it inside `build` would hand `MaterialApp.router` a new delegate every rebuild and drop nav state. Cache it in `late final` on the `State` so it's computed once. `ref.read` (not `watch`) because `appRouterProvider` is keep-alive infrastructure — `watch` would falsely suggest the value can change.
+
+**Why a Provider, not a top-level singleton.** Talker is global because logging is a universally-accessed side effect with no real DI value. The router is different: it's stateful (owns the nav stack), notifiers will reach for it for programmatic navigation (`ref.read(appRouterProvider).push(...)`), and route guards (when auth lands) will need to read other providers. Putting it behind a `Provider` matches the `dio`/`AppDatabase` shape and makes those future use cases natural.
+
+**Pending additions** (added when concretely needed):
+
+- Auth-gated routes via `AutoRouteGuard` subclasses that read `authStateProvider`. Wired once both auto_route and auth scaffolding exist.
+- Deep-link parsing rules and path-based URL strategy on web (`usePathUrlStrategy`) — added if/when web is a real target.
+- Route observers (e.g. analytics) wired via `MaterialApp.router(routerConfig: ...)` when the first observer concretely lands.
 
 ### Presentation layer organisation
 

@@ -16,7 +16,6 @@ _(none yet — add items here when actively working on them)_
 
 - [ ] **Retry interceptor** — `dio_smart_retry` or hand-rolled exponential backoff for transient 5xx + timeouts.
 - [ ] **Request cancellation** — establish a `CancelToken` pattern; attach via `ref.onDispose` in providers that fire long-running requests.
-- [ ] **In-app log viewer** — `TalkerScreen` from `talker_flutter` for debug builds, gated behind a button or shake gesture.
 
 ---
 
@@ -40,8 +39,7 @@ _(none yet — add items here when actively working on them)_
 
 ## Routing
 
-- [ ] **`auto_route` installation + scaffolding** — `app_router.dart` in `lib/core/router/`, generated route definitions, swap `app.dart`'s `MaterialApp` to `MaterialApp.router`.
-- [ ] **Auth-gated routes** — once both `auto_route` and the auth scaffolding land.
+- [ ] **Auth-gated routes** — once auth scaffolding lands. `AutoRouteGuard` subclasses reading `authStateProvider`.
 
 ---
 
