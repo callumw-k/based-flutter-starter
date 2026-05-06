@@ -1,7 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart';
 import 'package:flutter_reference/core/database/app_database.dart';
-import 'package:flutter_reference/core/network/interceptors/api_exception_interceptor.dart';
+import 'package:flutter_reference/core/errors/api_exception.dart';
 import 'package:flutter_reference/features/example/data/models/example_dto.dart';
 
 class ExampleRepository {

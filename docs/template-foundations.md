@@ -241,7 +241,6 @@ Dio lives behind a keep-alive `Provider`, configured from `Env`. Canonical "infr
 import 'package:dio/dio.dart';
 import 'package:flutter_reference/core/env/env.dart';
 import 'package:flutter_reference/core/logging/talker.dart';
-import 'package:flutter_reference/core/network/interceptors/api_exception_interceptor.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:talker_dio_logger/talker_dio_logger.dart';
 
@@ -253,7 +252,6 @@ final dioProvider = Provider<Dio>((ref) {
       receiveTimeout: const Duration(seconds: 30),
     ),
   );
-  dio.interceptors.add(const ApiExceptionInterceptor());
   dio.interceptors.add(
     TalkerDioLogger(
       talker: talker,
@@ -309,7 +307,7 @@ final class UnknownException extends ApiException { ... }     // fallback / canc
 
 `sealed` ensures the consumer's `switch` is exhaustive — adding a new subtype later forces every consumer to handle it.
 
-**Translation lives in a single Dio interceptor.** `lib/core/network/interceptors/api_exception_interceptor.dart` maps `DioException` → `ApiException` based on `DioExceptionType` and HTTP status, then rejects with a `DioException` carrying the typed exception in its `.error` field. A small `DioExceptionToApi` extension on `DioException` performs the unwrap so repositories don't have to know about the wrapping detail:
+**Translation is a `DioException` extension, not an interceptor.** `lib/core/errors/api_exception.dart` ships a `DioExceptionToApi` extension that maps `DioException` → `ApiException` based on `DioExceptionType` and HTTP status. Repositories invoke it explicitly at the Dio boundary:
 
 ```dart
 Future<void> refreshAll() async {
@@ -322,14 +320,13 @@ Future<void> refreshAll() async {
 }
 ```
 
-**Interceptor ordering matters.** `ApiExceptionInterceptor` is registered **before** `TalkerDioLogger`. Dio runs error interceptors in reverse order, so the logger fires first on errors and sees the original `DioException` (full status, headers, body) before the translation layer wraps it for consumers.
+**Why an extension and not an interceptor.** An earlier iteration translated inside a Dio interceptor that wrapped the typed exception inside another `DioException` (`error: apiException`), then a repo-side extension unwrapped it. That worked but added a wrap-then-unwrap round trip for no real benefit — the extension call site is identical either way, and removing the interceptor avoids interaction puzzles around Dio's error chain (registration order, `handler.reject()` short-circuiting `TalkerDioLogger`). Translation runs because the repo asked for it, not because Dio invisibly tagged the error.
 
 **Why this shape:**
 
 - **Sealed + named subtypes over a single typed enum** — switching on `is ValidationException` lets each branch destructure the fields it needs (e.g. `fieldErrors`); a flat enum can't carry per-variant data without an awkward sidecar.
-- **Translation in an interceptor, not per-call-site** — repositories don't litter every method with status-code mapping logic. Each repo method only adds a 3-line `try/on DioException/throw e.toApiException()` boundary.
-- **Wrapping (not throwing) inside the interceptor** — `handler.reject(DioException(..., error: apiException))` keeps Dio's contract intact (callers still see a `DioException`), and the unwrap extension makes the typed exception trivially recoverable. Throwing directly from `onError` works but bypasses Dio's error handling chain in ways that interact badly with retry interceptors.
 - **`fieldErrors` shape (`Map<String, List<String>>?`)** — common Laravel/Django/Rails convention for 422 bodies. The extractor is permissive: missing `errors` key → `null`, scalar values coerced to single-element lists.
+- **Three lines of boilerplate per Dio-touching repo method** — the explicit `try/on DioException/throw e.toApiException()` at each Dio call site is the price for making the typed-error contract exist at the repo's public surface. Acceptable for the value it buys when consumers branch on subtype.
 
 **Repositories don't catch what they can't handle.** Other database/parsing exceptions bubble unchanged — `AsyncValue.guard` and the bootstrap-level error handlers will catch them. Only the `DioException` boundary needs translation.
 
