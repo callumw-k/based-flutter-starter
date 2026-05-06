@@ -18,7 +18,7 @@ Anything decided here should be defensible as something we'd want in **every** n
 
 | Concern | Choice | Notes |
 |---|---|---|
-| State management & DI | **Riverpod 3** (codegen) | Single source of DI — no separate container. |
+| State management & DI | **Riverpod 3** (hand-written providers) | Single source of DI — no separate container. Codegen (`riverpod_generator` 4.x) was tried and dropped — see "Riverpod providers" below. |
 | Routing | **auto_route** | Chosen for typed nested routes via codegen. (go_router considered; not picked.) |
 | HTTP | **dio** | |
 | Local database | **drift** | |
@@ -53,7 +53,7 @@ lib/
 Three files, three responsibilities:
 
 - `main.dart` — single line; hands a widget builder to `bootstrap()`.
-- `bootstrap.dart` — global concerns: error handlers, logging init, binding initialisation, async pre-app setup, `ProviderScope` (once Riverpod is added).
+- `bootstrap.dart` — global concerns: error handlers, logging init, binding initialisation, async pre-app setup, `ProviderScope`.
 - `app.dart` — root `MaterialApp.router`: theme, router, locale.
 
 **Current `bootstrap.dart` (in `lib/bootstrap.dart`):**
@@ -125,16 +125,35 @@ class App extends StatelessWidget {
 
 Flavour-aware entrypoints (`main_dev.dart`, `main_prod.dart`, etc.) are a deliberate next step, not a default.
 
-### Riverpod lifecycle discipline
+### Riverpod providers
 
-| Layer | Lifecycle | Reason |
+**All providers are hand-written.** `riverpod_generator` was tried (4.x) and dropped because (a) it has a known bug emitting code for return types containing drift's auto-generated `*Data` row classes (`InvalidTypeException`), forcing per-file workarounds, and (b) hand-written providers are arguably cleaner anyway: lifecycle is explicit at the call site (`Provider` vs `Provider.autoDispose`), no `.g.dart` files to mentally filter, fewer dependencies, and the underlying provider primitive is visible. The only meaningful codegen win — terse family-parameter syntax — is rare and easy to live without. If `riverpod_generator` later fixes the bug and you want to reach for it for a specific provider, nothing prevents mixing.
+
+**Default to `Provider<T>(...)` and friends, keep-alive by default.** Add `.autoDispose` (or use `AutoDispose*Notifier` base classes) only when the resource genuinely should die when no listeners remain.
+
+**Lifecycle pairing reference:**
+
+| Notifier base class | Provider constructor | Lifecycle |
 |---|---|---|
-| Infrastructure (Dio, AppDatabase, SharedPreferences, etc.) | `@Riverpod(keepAlive: true)` | Expensive to construct; intentionally process-wide. Auto-disposing reopens DB connections, redoes interceptor setup. |
-| Stateless repositories / services | Default (auto-dispose) | Cheap to recreate; cleaner test override semantics. |
-| Feature state (notifiers, view models) | Default (auto-dispose) | The whole point of Riverpod's caching — `keepAlive` here is a smell. |
-| Conditional caching ("alive once loaded") | `ref.keepAlive()` inside the provider | Riverpod 3 idiom for upgrading lifecycle on success. |
+| (no notifier — function provider) | `Provider<T>(...)` | keep-alive |
+| (no notifier — function provider) | `Provider.autoDispose<T>(...)` | auto-dispose |
+| `Notifier<T>` | `NotifierProvider<N, T>(N.new)` | keep-alive |
+| `AutoDisposeNotifier<T>` | `NotifierProvider.autoDispose<N, T>(N.new)` | auto-dispose |
+| `AsyncNotifier<T>` | `AsyncNotifierProvider<N, T>(N.new)` | keep-alive |
+| `AutoDisposeAsyncNotifier<T>` | `AsyncNotifierProvider.autoDispose<N, T>(N.new)` | auto-dispose |
+| `StreamNotifier<T>` | `StreamNotifierProvider<N, T>(N.new)` | keep-alive |
+| `AutoDisposeStreamNotifier<T>` | `StreamNotifierProvider.autoDispose<N, T>(N.new)` | auto-dispose |
 
-**Heuristic:** if auto-disposing breaks something *real* (reopened connections, lost in-flight work, re-init of expensive interceptors), use `keepAlive: true`. If it just means slightly more allocation, leave it auto-dispose.
+**Lifecycle decisions for this template:**
+
+| Layer | Default | Reason |
+|---|---|---|
+| Infrastructure (Dio, AppDatabase, SharedPreferences) | keep-alive (`Provider<T>(...)`) | Expensive to construct; intentionally process-wide. Auto-disposing reopens DB connections, redoes interceptor setup. |
+| Repositories | keep-alive (`Provider<T>(...)`) | Stateless and cheap, but recreating them buys nothing — keep-alive matches the surrounding "infrastructure" feel. |
+| Feature state (notifiers) | auto-dispose (`*NotifierProvider.autoDispose` / `AutoDispose*Notifier`) | The whole point of Riverpod's caching — long-lived feature state is a smell. |
+| Conditional caching ("alive once loaded") | auto-dispose + `ref.keepAlive()` inside the build | Riverpod 3 idiom for upgrading lifecycle on success. Returns a `KeepAliveLink` you can later `.close()`. |
+
+**Heuristic:** if auto-disposing breaks something *real* (reopened connections, lost in-flight work, re-init of expensive interceptors), keep alive. If it just means slightly more allocation, auto-dispose.
 
 ### Theming
 
@@ -209,18 +228,15 @@ Per-environment JSON files (`env/dev.json`, `env/staging.json`, `env/prod.json`)
 
 ### Networking — Dio provider
 
-Dio lives behind a `keepAlive` Riverpod provider, configured from `Env`. This is the canonical "infrastructure singleton via Riverpod" pattern in this template.
+Dio lives behind a keep-alive `Provider`, configured from `Env`. Canonical "infrastructure singleton via Riverpod" pattern — hand-written, no codegen.
 
 ```dart
 // lib/core/network/dio_provider.dart
 import 'package:dio/dio.dart';
 import 'package:flutter_reference/core/env/env.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-part 'dio_provider.g.dart';
-
-@Riverpod(keepAlive: true)
-Dio dio(Ref ref) {
+final dioProvider = Provider<Dio>((ref) {
   final dio = Dio(
     BaseOptions(
       baseUrl: Env.apiBaseUrl,
@@ -230,23 +246,15 @@ Dio dio(Ref ref) {
   );
   ref.onDispose(dio.close);
   return dio;
-}
+});
 ```
 
-After editing this file (or any other codegen-annotated file), regenerate with:
-```
-dart run build_runner build --delete-conflicting-outputs
-```
-or in watch mode:
-```
-dart run build_runner watch --delete-conflicting-outputs
-```
+`Provider`'s default constructor is keep-alive — matches "infrastructure singleton" lifecycle. No `build_runner` step needed for Riverpod itself; only `drift_dev`, `freezed`, `json_serializable`, and `drift_dev` consumers still require codegen.
 
 **Pending additions** (added when concretely needed):
 
-- Interceptors in `lib/core/network/interceptors/` — `talker_dio_logger` once talker lands; auth-token interceptor once auth exists; retry/error-translation as needs surface.
+- Interceptors in `lib/core/network/interceptors/` — `talker_dio_logger` once talker is wired; auth-token interceptor once auth exists; retry/error-translation as needs surface.
 - `api_exception.dart` for typed exceptions translated from `DioException`, used by repositories so `AsyncValue.guard` can carry them cleanly.
-- `dio_lint`/`riverpod_lint`/`custom_lint` packages — recommended dev_dependencies but not required.
 
 ### Local database — Drift
 
@@ -271,23 +279,19 @@ class AppDatabase extends _$AppDatabase {
 ```dart
 // lib/core/database/app_database_provider.dart
 import 'package:flutter_reference/core/database/app_database.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-part 'app_database_provider.g.dart';
-
-@Riverpod(keepAlive: true)
-AppDatabase appDatabase(Ref ref) {
+final appDatabaseProvider = Provider<AppDatabase>((ref) {
   final db = AppDatabase();
   ref.onDispose(db.close);
   return db;
-}
+});
 ```
 
 **Conventions:**
 
 - **Tables are co-located with their feature** (`lib/features/<feature>/data/tables/<table>.dart`) and registered in `AppDatabase`'s `@DriftDatabase(tables: [...])` annotation. No central `tables/` folder under `core/`.
-- **Default to using drift's row types end-to-end** — storage → repository return → presentation watchers. Don't introduce a separate DTO or ViewModel just to "isolate" the storage layer; for same-shape data that's pure ceremony. Reach for a freezed DTO or a ViewModel only when shapes actually diverge between layers: wire format ≠ storage (different field names, nested objects, fields drift doesn't persist), or presentation needs computed/derived fields the row class doesn't have. Wire-only DTOs (used solely in network parsing inside the repository, never returned upward) are fine and don't count as proliferation.
-- **Riverpod-codegen + drift type-resolution exception** — `riverpod_generator` 4.x cannot reliably emit code referencing drift's auto-generated `*Data` row classes (they live in part-of libraries the generator's analyzer refuses to write into outputs). Throws `InvalidTypeException: The type is invalid and cannot be converted to code` even after a clean build. **Default rule: use `@riverpod` codegen for all providers.** **Exception: providers whose return type contains a drift `*Data` class** — declare these as plain `final fooProvider = StreamProvider.autoDispose/Provider/...((ref) { ... })` instead. Identical runtime behaviour, identical consumption API. Was not an issue on Riverpod 2.x; if/when `riverpod_generator` 4.x fixes the resolver, the hand-written providers can migrate back to `@riverpod`. See `lib/features/example/presentation/example_list.dart` for the canonical hand-written shape.
+- **Default to using drift's row types end-to-end** — storage → repository return → presentation watchers. Don't introduce a separate DTO or ViewModel just to "isolate" the storage layer; for same-shape data that's pure ceremony. Reach for a freezed DTO or a ViewModel only when shapes actually diverge between layers: wire format ≠ storage (different field names, nested objects, fields drift doesn't persist), or presentation needs computed/derived fields the row class doesn't have. Wire-only DTOs (used solely in network parsing inside the repository, never returned upward) are fine and don't count as proliferation. (Side note: this template uses hand-written providers, which sidesteps the `riverpod_generator` 4.x bug around drift's `*Data` row types entirely — see "Riverpod providers" above.)
 - **Schema versioning:** `schemaVersion` starts at `1` and increments per breaking schema change. `MigrationStrategy` is scaffolded with explicit `onCreate`, no-op `onUpgrade` (with a comment block describing how to switch to `stepByStep` once a v2 exists), and `beforeOpen` that enables SQLite foreign keys (`PRAGMA foreign_keys = ON`) — drift's #1 correctness tip since SQLite has them off by default.
 - **Migrations workflow** (when v2 ships):
   1. `dart run drift_dev schema dump lib/core/database/app_database.dart drift_schemas/` — dumps the *current* schema to JSON.
@@ -320,7 +324,7 @@ Domain classes (repositories, services, table definitions) stay **pure Dart** �
 ```
 features/user/data/
   user_repository.dart            # plain class with constructor injection
-  user_repository_provider.dart   # @riverpod factory wiring it up
+  user_repository_provider.dart   # hand-written `Provider` wiring it up
 ```
 
 This keeps the class layer importable from non-Riverpod contexts (tests, isolates, CLI tooling) and confines Riverpod to the wiring layer.
@@ -381,7 +385,7 @@ Items to revisit when the relevant feature work begins. Not exhaustive — appen
 
 - **Flavours** — `main_dev.dart` / `main_staging.dart` / `main_prod.dart` + native build configuration. Add when a real environment-specific config motivates it.
 - **Linting** — `analysis_options.yaml` baseline (`flutter_lints` vs `very_good_analysis` vs custom). Custom lint packages (e.g. `custom_lint`, `riverpod_lint`).
-- **Code generation pipeline** — `build_runner` config, watch mode, incremental builds. Likely needs `freezed` + `json_serializable` + `riverpod_generator` + `auto_route_generator` + `drift_dev`.
+- **Code generation pipeline** — `build_runner` config, watch mode, incremental builds. Used by `freezed` + `json_serializable` + `auto_route_generator` + `drift_dev`. (No `riverpod_generator` — providers are hand-written.)
 - **Localisation** — `flutter_localizations` + `intl` vs. `slang`. Folder placement of `.arb` / locale files.
 - **Environment config** — `.env` strategy (`flutter_dotenv` vs. `--dart-define-from-file`).
 - **Persistence beyond Drift** — `shared_preferences` / `flutter_secure_storage` provider scaffolding.

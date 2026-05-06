@@ -1,11 +1,8 @@
 import 'package:flutter_reference/core/database/app_database.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-part 'app_database_provider.g.dart';
-
-@Riverpod(keepAlive: true)
-AppDatabase appDatabase(Ref ref) {
+final appDatabaseProvider = Provider<AppDatabase>((ref) {
   final db = AppDatabase();
   ref.onDispose(db.close);
   return db;
-}
+});

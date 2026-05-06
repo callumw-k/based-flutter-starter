@@ -1,11 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_reference/core/env/env.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-part 'dio_provider.g.dart';
-
-@Riverpod(keepAlive: true)
-Dio dio(Ref ref) {
+final dioProvider = Provider<Dio>((ref) {
   final dio = Dio(
     BaseOptions(
       baseUrl: Env.apiBaseUrl,
@@ -15,4 +12,4 @@ Dio dio(Ref ref) {
   );
   ref.onDispose(dio.close);
   return dio;
-}
+});
