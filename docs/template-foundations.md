@@ -166,6 +166,17 @@ Flavour-aware entrypoints (`main_dev.dart`, `main_prod.dart`, etc.) are a delibe
 
 **Heuristic:** if auto-disposing breaks something *real* (reopened connections, lost in-flight work, re-init of expensive interceptors), keep alive. If it just means slightly more allocation, auto-dispose.
 
+**Auto-retry on async providers (Riverpod 3 default).** Async providers (`FutureProvider`, `StreamProvider`, `AsyncNotifierProvider`) ship with a default exponential-backoff retry policy — failures don't stick, the build is silently re-attempted. For "sync trigger" notifiers (one-shot fetch, user-driven retry via UI button), this is almost always wrong: the user sees a snackbar, taps Retry, and Riverpod was already retrying behind their back. Disable per-provider with `retry: (_, _) => null`:
+
+```dart
+final exampleSyncProvider = AsyncNotifierProvider<ExampleSync, void>(
+  ExampleSync.new,
+  retry: (_, _) => null,
+);
+```
+
+Keep the default for providers where transparent retry makes sense (e.g. a polling stream against a flaky endpoint). Don't disable globally on `ProviderScope` — it hides the feature from providers that legitimately want it.
+
 ### Theming
 
 `flex_seed_scheme` generates the `ColorScheme`; `ThemeData` is otherwise vanilla. Both light and dark are wired, with `ThemeMode.system` selecting between them.
