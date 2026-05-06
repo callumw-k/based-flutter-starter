@@ -286,6 +286,7 @@ AppDatabase appDatabase(Ref ref) {
 **Conventions:**
 
 - **Tables are co-located with their feature** (`lib/features/<feature>/data/tables/<table>.dart`) and registered in `AppDatabase`'s `@DriftDatabase(tables: [...])` annotation. No central `tables/` folder under `core/`.
+- **Drift's row classes (`ExampleData`, etc.) are fully generated types** — they don't exist in source code until `drift_dev` runs. Do **not** expose them through riverpod-generated provider return types. Map drift rows to a hand-written or freezed-partial type (`ExampleDto` etc.) at the repository boundary, and return the DTO instead. Otherwise riverpod_generator's analyzer can't resolve the row class on a clean build and throws `InvalidTypeException`. Mapping at the repository is also good architecture — drift becomes a storage detail, not part of the public API.
 - **Schema versioning:** `schemaVersion` starts at `1` and increments per breaking schema change. `MigrationStrategy` is scaffolded with explicit `onCreate`, no-op `onUpgrade` (with a comment block describing how to switch to `stepByStep` once a v2 exists), and `beforeOpen` that enables SQLite foreign keys (`PRAGMA foreign_keys = ON`) — drift's #1 correctness tip since SQLite has them off by default.
 - **Migrations workflow** (when v2 ships):
   1. `dart run drift_dev schema dump lib/core/database/app_database.dart drift_schemas/` — dumps the *current* schema to JSON.
@@ -300,6 +301,16 @@ AppDatabase appDatabase(Ref ref) {
 - Web support: when targeting web, run `dart run drift_flutter:setup` (or whatever the current command is) to copy `sqlite3.wasm` and the worker into `web/`.
 - Type converters in `lib/core/database/converters/` — add when first non-primitive column type appears (e.g. `DateTime` JSON, sealed enums).
 - Migration helpers / schema dumps via `dart run drift_dev schema dump` once schema evolves.
+
+### Presentation layer organisation
+
+Within a feature's `presentation/` folder:
+
+- **`screens/`** — full-page screens (route destinations, own a `Scaffold`). Files end in `_screen.dart`.
+- **`widgets/`** *(added when needed)* — feature-specific reusable widgets composed within screens. Files named by purpose: `*_card.dart`, `*_tile.dart`, `*_dialog.dart`, `*_button.dart`. Don't pre-create the folder; it appears when the first reusable widget is extracted.
+- **Files directly in `presentation/`** — providers and notifiers (e.g. `example_sync.dart`, `example_list.dart`). Keep flat unless 3+ accumulate, then optionally introduce `presentation/providers/`.
+
+Cross-feature reusable widgets (used by **two or more** features) graduate to `lib/core/widgets/`. Don't pre-share — wait for a real second consumer.
 
 ### Class-vs-wiring separation
 

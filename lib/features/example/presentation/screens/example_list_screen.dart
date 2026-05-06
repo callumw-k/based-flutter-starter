@@ -1,0 +1,61 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_reference/features/example/presentation/example_list.dart';
+import 'package:flutter_reference/features/example/presentation/example_sync.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+class ExampleListScreen extends ConsumerWidget {
+  const ExampleListScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen<AsyncValue<void>>(exampleSyncProvider, (prev, next) {
+      if (next.hasError && !next.isLoading) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Refresh failed: ${next.error}'),
+            action: SnackBarAction(
+              label: 'Retry',
+              onPressed: () =>
+                  ref.read(exampleSyncProvider.notifier).refresh(),
+            ),
+          ),
+        );
+      }
+    });
+
+    final list = ref.watch(exampleListProvider);
+    final sync = ref.watch(exampleSyncProvider);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Examples'),
+        actions: [
+          IconButton(
+            icon: sync.isLoading
+                ? const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh),
+            onPressed: sync.isLoading
+                ? null
+                : () => ref.read(exampleSyncProvider.notifier).refresh(),
+          ),
+        ],
+      ),
+      body: list.when(
+        data: (rows) => rows.isEmpty
+            ? const Center(child: Text('No examples yet.'))
+            : ListView.builder(
+                itemCount: rows.length,
+                itemBuilder: (_, i) => ListTile(
+                  title: Text(rows[i].name),
+                  subtitle: Text(rows[i].createdAt.toString()),
+                ),
+              ),
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(child: Text('Error: $e')),
+      ),
+    );
+  }
+}
