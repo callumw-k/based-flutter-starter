@@ -1,10 +1,9 @@
 import 'package:flutter_reference/features/example/data/example_repository_provider.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-part 'example_sync.g.dart';
+final exampleSyncProvider = AsyncNotifierProvider<ExampleSync, void>(ExampleSync.new);
 
-@Riverpod(keepAlive: true)
-class ExampleSync extends _$ExampleSync {
+class ExampleSync extends AsyncNotifier<void> {
   @override
   Future<void> build() async {
     final repo = ref.watch(exampleRepositoryProvider);
@@ -13,8 +12,6 @@ class ExampleSync extends _$ExampleSync {
 
   Future<void> refresh() async {
     state = const AsyncLoading();
-    state = await AsyncValue.guard(
-      () => ref.read(exampleRepositoryProvider).refreshAll(),
-    );
+    state = await AsyncValue.guard(() => ref.read(exampleRepositoryProvider).refreshAll());
   }
 }

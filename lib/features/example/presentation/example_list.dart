@@ -1,10 +1,7 @@
+import 'package:flutter_reference/core/database/app_database.dart';
 import 'package:flutter_reference/features/example/data/example_repository_provider.dart';
-import 'package:flutter_reference/features/example/data/models/example_dto.dart';
-import 'package:riverpod_annotation/riverpod_annotation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-part 'example_list.g.dart';
-
-@riverpod
-Stream<List<ExampleDto>> exampleList(Ref ref) {
+final exampleListProvider = StreamProvider.autoDispose<List<ExampleData>>((ref) {
   return ref.watch(exampleRepositoryProvider).watchAll();
-}
+});

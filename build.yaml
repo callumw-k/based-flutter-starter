@@ -5,3 +5,8 @@ targets:
         options:
           databases:
             my_database: lib/core/database/app_database.dart
+
+global_options:
+  drift_dev:
+    runs_before:
+      - riverpod_generator

@@ -9,15 +9,12 @@ class ExampleRepository {
   final AppDatabase _db;
   final Dio _dio;
 
-  Stream<List<ExampleDto>> watchAll() {
-    return _db.select(_db.example).watch().map(
-      (rows) => rows.map((r) => r.toDto()).toList(),
-    );
+  Stream<List<ExampleData>> watchAll() {
+    return _db.select(_db.example).watch();
   }
 
-  Future<ExampleDto?> getById(int id) async {
-    final row = await (_db.select(_db.example)..where((t) => t.id.equals(id))).getSingleOrNull();
-    return row?.toDto();
+  Future<ExampleData?> getById(int id) {
+    return (_db.select(_db.example)..where((t) => t.id.equals(id))).getSingleOrNull();
   }
 
   Future<int> create({required String name}) {

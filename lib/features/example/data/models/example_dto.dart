@@ -15,11 +15,3 @@ abstract class ExampleDto with _$ExampleDto {
 
   factory ExampleDto.fromJson(Map<String, Object?> json) => _$ExampleDtoFromJson(json);
 }
-
-extension ExampleDataX on ExampleData {
-  ExampleDto toDto() => ExampleDto(
-    id: id,
-    name: name,
-    createdAt: createdAt,
-  );
-}
