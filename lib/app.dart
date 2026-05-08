@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_reference/core/auth/logto/auth_change_listenable.dart';
 import 'package:flutter_reference/core/router/app_router_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:talker_flutter/talker_flutter.dart';
@@ -14,9 +15,10 @@ class App extends ConsumerStatefulWidget {
 }
 
 class _AppState extends ConsumerState<App> {
-  late final _routerConfig = ref
-      .read(appRouterProvider)
-      .config(navigatorObservers: () => [TalkerRouteObserver(talker)]);
+  late final _routerConfig = ref.read(appRouterProvider).config(
+    navigatorObservers: () => [TalkerRouteObserver(talker)],
+    reevaluateListenable: ref.read(authChangeListenableProvider),
+  );
 
   @override
   Widget build(BuildContext context) {

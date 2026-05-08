@@ -15,11 +15,15 @@ class SignInScreen extends ConsumerStatefulWidget {
 }
 
 class _SignInScreenState extends ConsumerState<SignInScreen> {
+  bool isSigningIn = false;
+
   void signIn() async {
+    setState(() => isSigningIn = true);
     try {
       await ref.read(signInControllerProvider.notifier).execute();
       widget.onSuccess?.call(true);
     } catch (e, st) {
+      setState(() => isSigningIn = false);
       talker.error("Couldn't sign in user", e, st);
     }
   }
@@ -29,21 +33,18 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     final state = ref.watch(signInControllerProvider);
 
     return Scaffold(
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FilledButton(
-              onPressed: state.isLoading ? null : signIn,
-              child: state.isLoading
-                  ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Sign in with Logto'),
-            ),
-            if (state.hasError && !state.isLoading)
-              Padding(padding: const EdgeInsets.only(top: 16), child: Text('Sign in failed: ${state.error}')),
-          ],
-        ),
-      ),
+      body: !isSigningIn
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FilledButton(onPressed: state.isLoading ? null : signIn, child: const Text('Sign in with Logto')),
+                  if (state.hasError && !state.isLoading)
+                    Padding(padding: const EdgeInsets.only(top: 16), child: Text('Sign in failed: ${state.error}')),
+                ],
+              ),
+            )
+          : const SizedBox(),
     );
   }
 }
