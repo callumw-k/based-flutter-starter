@@ -205,12 +205,24 @@ class AppTheme {
       tertiaryKey: _tertiary,
       tones: FlexTones.vivid(brightness),
     );
-    return ThemeData(colorScheme: scheme);
+    return ThemeData(
+      colorScheme: scheme,
+      pageTransitionsTheme: _pageTransitionsTheme,
+    );
   }
+
+  static const PageTransitionsTheme _pageTransitionsTheme = PageTransitionsTheme(
+    builders: {
+      TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+    },
+  );
 }
 ```
 
 `FlexTones.vivid` is used to produce a more saturated mapping than the default M3 tones — adjust to `.material`, `.jolly`, `.candyPop`, etc. per project taste.
+
+**Page transitions follow Material 3 / platform conventions.** `pageTransitionsTheme` supplies `FadeForwardsPageTransitionsBuilder` (the M3-spec fade-forwards motion) on Android and `CupertinoPageTransitionsBuilder` (slide + swipe-back) on iOS. Flutter's default `PageTransitionsTheme` still ships with the older M2-style transitions on Android, which look dated against an M3 colour scheme — overriding here brings motion in line with everything else from the seed scheme. The pair complements `RouteType.adaptive()` on `AppRouter`: the router decides whether a route is Material- or Cupertino-presented, and `pageTransitionsTheme` shapes the Material side. Other platforms (macOS/Windows/Linux) fall through to Flutter defaults — extend the map when those become real targets.
 
 **Conventions and pending additions:**
 
@@ -439,11 +451,16 @@ part 'app_router.gr.dart';
 @AutoRouterConfig()
 class AppRouter extends RootStackRouter {
   @override
+  RouteType get defaultRouteType => const RouteType.adaptive();
+
+  @override
   List<AutoRoute> get routes => [
     AutoRoute(page: ExampleListRoute.page, initial: true),
   ];
 }
 ```
+
+**`RouteType.adaptive()` as the default.** auto_route's built-in default is `RouteType.material()`, which gives every platform Material's slide-from-bottom transition — wrong on iOS/macOS and missing the iOS edge-swipe-back gesture entirely. `RouteType.adaptive()` resolves at runtime to Cupertino on iOS/macOS (slide-from-right + swipe-back) and Material on Android/desktop. Per-route override via `AutoRoute(..., type: RouteType.modal())` for screens that should be presented (sign-in, settings overlays) rather than navigated to.
 
 **`lib/core/router/app_router_provider.dart`:**
 

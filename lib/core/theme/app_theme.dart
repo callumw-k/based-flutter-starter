@@ -20,8 +20,18 @@ class AppTheme {
       tertiaryKey: _tertiary,
       tones: FlexTones.vivid(brightness),
     );
-    return ThemeData(colorScheme: scheme);
+    return ThemeData(
+      colorScheme: scheme,
+      pageTransitionsTheme: _pageTransitionsTheme,
+    );
   }
+
+  static const PageTransitionsTheme _pageTransitionsTheme = PageTransitionsTheme(
+    builders: {
+      TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+    },
+  );
 }
 
 // Component sub-themes are added as private helpers and slotted into the
