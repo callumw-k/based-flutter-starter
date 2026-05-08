@@ -46,3 +46,7 @@ app.*.map.json
 
 # FVM Version Cache
 .fvm/
+
+# Environment files (only example.json is committed)
+/env/*.json
+!/env/example.json

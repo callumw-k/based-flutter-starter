@@ -21,6 +21,7 @@ class _AppState extends ConsumerState<App> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
+      debugShowCheckedModeBanner: false,
       title: 'App',
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),

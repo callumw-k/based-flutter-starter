@@ -24,8 +24,9 @@ dependencies:
   talker: ^5.1.17
   talker_dio_logger: ^5.1.17
   talker_riverpod_logger: ^5.1.17
-  talker_flutter: ^5.1.17
+  talker_flutter: ^5.1.16
   auto_route: ^11.1.0
+  logto_dart_sdk: ^3.0.0
 
 dev_dependencies:
   flutter_test:

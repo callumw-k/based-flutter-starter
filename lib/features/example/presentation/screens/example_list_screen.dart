@@ -1,5 +1,6 @@
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_reference/core/auth/logto/auth_controller.dart';
 import 'package:flutter_reference/core/logging/talker.dart';
 import 'package:flutter_reference/core/router/app_router.dart';
 import 'package:flutter_reference/features/example/presentation/example_list.dart';
@@ -40,6 +41,15 @@ class ExampleListScreen extends ConsumerWidget {
             icon: const Icon(Icons.bug_report),
             tooltip: 'Open log viewer',
             onPressed: () => context.router.push(const LogViewerRoute()),
+          ),
+          IconButton(
+            icon: const Icon(Icons.logout),
+            tooltip: 'Sign out',
+            onPressed: () async {
+              await ref.read(authControllerProvider.notifier).signOut();
+              if (!context.mounted) return;
+              context.router.replaceAll([const SignInRoute()]);
+            },
           ),
         ],
       ),

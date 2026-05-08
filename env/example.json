@@ -1,0 +1,8 @@
+{
+  "API_BASE_URL": "https://api.example.com",
+  "LOGTO_ENDPOINT": "https://vault.calcode.dev",
+  "LOGTO_APP_ID": "fwg9mjjpo868kte928dzn",
+  "AUTH_REDIRECT_URI": "dev.calcode://callback",
+  "AUTH_POST_SIGN_OUT_URI": "dev.calcode://home",
+  "API_RESOURCE": "https://api.example.com"
+}

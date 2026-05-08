@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter_reference/core/auth/logto/auth_overrides.dart';
 import 'package:flutter_reference/core/logging/talker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:talker_riverpod_logger/talker_riverpod_logger.dart';
@@ -19,6 +20,7 @@ Future<void> bootstrap(Widget Function() builder) async {
 
   runApp(
     ProviderScope(
+      overrides: [...logtoAuthOverrides],
       observers: [TalkerRiverpodObserver(talker: talker)],
       child: builder(),
     ),
