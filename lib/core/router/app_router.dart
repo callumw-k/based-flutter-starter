@@ -1,4 +1,5 @@
 import 'package:auto_route/auto_route.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_reference/core/auth/logto/auth_guard.dart';
 import 'package:flutter_reference/core/auth/logto/screens/sign_in_screen.dart';
 import 'package:flutter_reference/core/logging/log_viewer_screen.dart';
@@ -10,6 +11,7 @@ part 'app_router.gr.dart';
 @AutoRouterConfig()
 class AppRouter extends RootStackRouter {
   AppRouter(this._ref);
+
   final Ref _ref;
 
   late final _authGuard = AuthGuard(_ref);

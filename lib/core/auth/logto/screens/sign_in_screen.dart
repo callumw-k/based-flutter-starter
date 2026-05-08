@@ -1,14 +1,31 @@
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_reference/core/auth/logto/sign_in_controller.dart';
+import 'package:flutter_reference/core/logging/talker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 @RoutePage()
-class SignInScreen extends ConsumerWidget {
-  const SignInScreen({super.key});
+class SignInScreen extends ConsumerStatefulWidget {
+  const SignInScreen({super.key, this.onSuccess});
+
+  final void Function(bool value)? onSuccess;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SignInScreen> createState() => _SignInScreenState();
+}
+
+class _SignInScreenState extends ConsumerState<SignInScreen> {
+  void signIn() async {
+    try {
+      await ref.read(signInControllerProvider.notifier).execute();
+      widget.onSuccess?.call(true);
+    } catch (e, st) {
+      talker.error("Couldn't sign in user", e, st);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(signInControllerProvider);
 
     return Scaffold(
@@ -17,7 +34,7 @@ class SignInScreen extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             FilledButton(
-              onPressed: state.isLoading ? null : () => ref.read(signInControllerProvider.notifier).execute(),
+              onPressed: state.isLoading ? null : signIn,
               child: state.isLoading
                   ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
                   : const Text('Sign in with Logto'),

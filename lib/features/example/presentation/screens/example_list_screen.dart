@@ -47,8 +47,6 @@ class ExampleListScreen extends ConsumerWidget {
             tooltip: 'Sign out',
             onPressed: () async {
               await ref.read(authControllerProvider.notifier).signOut();
-              if (!context.mounted) return;
-              context.router.replaceAll([const SignInRoute()]);
             },
           ),
         ],

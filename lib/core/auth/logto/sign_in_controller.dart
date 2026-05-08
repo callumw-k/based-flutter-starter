@@ -1,5 +1,5 @@
 import 'package:flutter_reference/core/auth/logto/auth_controller.dart';
-import 'package:flutter_reference/core/auth/logto/auth_repository_provider.dart';
+import 'package:flutter_reference/core/auth/logto/auth_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class SignInController extends AsyncNotifier<void> {
@@ -9,7 +9,7 @@ class SignInController extends AsyncNotifier<void> {
   Future<void> execute() async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
-      await ref.read(authRepositoryProvider).signIn();
+      await authRepository.signIn();
       await ref.read(authControllerProvider.notifier).refresh();
     });
   }
