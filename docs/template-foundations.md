@@ -1,14 +1,6 @@
 # Template Foundations
 
-A living reference for the `flutter_reference` Mason brick template. This is a snapshot of decisions made so far, plus open questions to revisit as features are added. Update this document each time a decision is made or a question is resolved.
-
----
-
-## Purpose
-
-This repo is the seed for a Mason brick — a reusable, opinionated Flutter project template. It is built **iteratively**: foundations are added only when a feature or concrete problem motivates them. Avoid speculative scaffolding.
-
-Anything decided here should be defensible as something we'd want in **every** new Flutter project. App-specific concerns do not belong in the brick.
+Architectural reference for this project's foundations: the choices made and why. Each section captures one concern (state management, networking, error model, theming, etc.) and the rationale behind it.
 
 ---
 
@@ -226,7 +218,7 @@ class AppTheme {
 
 **Conventions and pending additions:**
 
-- Seed colours are hex constants (`_primary`, `_secondary`, `_tertiary`). In the Mason brick these become templated values.
+- Seed colours are hex constants (`_primary`, `_secondary`, `_tertiary`). Adjust to taste per project.
 - `errorKey` is not set — `SeedColorScheme.fromSeeds` falls back to a sensible default. Add an explicit error key only when brand requires it.
 - No component sub-themes (`AppBarTheme`, `CardTheme`, `InputDecorationTheme`) yet — add per concrete need rather than upfront. `app_theme.dart` carries an inline example showing the convention: private helper methods on `AppTheme` (e.g. `_filledButtonTheme(ColorScheme scheme)`) slotted into the `ThemeData(...)` constructor in `_build`. Once the file accumulates many helpers (~8+), split to per-component files under `lib/core/theme/components/`.
 - `app_colors.dart` (semantic tokens like `success`/`warning`) and `app_typography.dart` are deferred until a real screen needs them.
@@ -494,9 +486,70 @@ class _AppState extends ConsumerState<App> {
 
 **Pending additions** (added when concretely needed):
 
-- Auth-gated routes via `AutoRouteGuard` subclasses that read `authStateProvider`. Wired once both auto_route and auth scaffolding exist.
 - Deep-link parsing rules and path-based URL strategy on web (`usePathUrlStrategy`) — added if/when web is a real target.
-- Route observers (e.g. analytics) wired via `MaterialApp.router(routerConfig: ...)` when the first observer concretely lands.
+- Route observers beyond `TalkerRouteObserver` (e.g. analytics) wired via `RouterConfig.navigatorObservers` when the first additional observer concretely lands.
+
+### Auth (Logto variant)
+
+The brick will eventually offer multiple auth providers as parallel folders under `lib/core/auth/`. The first shipped variant is Logto via `logto_dart_sdk`; future variants (Firebase, custom JWT) will land as sibling folders. Each is fully self-contained — no shared abstract base class — because the providers' SDK shapes diverge enough (Logto's redirect flow vs Firebase's in-app credentials, access-token-per-resource vs single ID token) that any unified surface would over-fit one or under-fit the other. Brick swap = "include this folder, exclude the others."
+
+**Layout:**
+
+```
+lib/core/auth/logto/
+  auth_user.dart                 # freezed AuthUser (OIDC claims-derived)
+  auth_repository.dart           # global authRepository, wraps LogtoClient
+  auth_controller.dart           # AsyncNotifier<bool> + provider — durable session
+  sign_in_controller.dart        # AsyncNotifier<void> + provider — operation state
+  current_user_provider.dart     # FutureProvider<AuthUser?> — lazy claims fetch
+  auth_change_listenable.dart    # ReevaluateListenable bridging Riverpod → auto_route
+  auth_guard.dart                # AutoRouteGuard subclass
+  auth_token_interceptor.dart    # Dio interceptor (attach + 401 handling)
+  screens/
+    sign_in_screen.dart          # @RoutePage() — Logto button + browser flow
+```
+
+**Architecture (scope: cold-start session resolution + return-to-route + 401 / token-revocation handling):**
+
+- **`AuthRepository` is a top-level global** (`final authRepository = AuthRepository._()`), not behind a Riverpod provider. It's stateless, has no DI dependencies (constructs `LogtoClient` from `Env` constants), and is never overridden in tests. Same precedent as `talker`: stateless infrastructure with no real DI value lives at module top level rather than fronted by a Riverpod provider.
+- **`AuthController extends AsyncNotifier<bool>`** — durable session state, keep-alive. `bool` because the cheap question (am I signed in?) is what guards and gates need; full user data lives in a separate provider.
+- **`SignInController extends AsyncNotifier<void>`** — operation state for the sign-in screen. Auto-dispose. `retry: (_, _) => null` because sign-in is one-shot user-driven; default exponential backoff would silently re-attempt the browser flow on dismissal.
+- **`currentUserProvider` is a `FutureProvider<AuthUser?>`** — fetches OIDC claims only when watched. Invalidated by `AuthController.signOut` and `evict` so user data doesn't go stale.
+- **`AuthChangeListenable`** (subclass of auto_route's `ReevaluateListenable`) bridges `authControllerProvider` to the router. Filters to **confirmed `bool ↔ bool` transitions only** (skips loading edges, errors, the cold-start `null → bool` resolution) — that filter is what keeps the listenable from chattering during normal operation.
+- **`AuthGuard.onNavigation`** awaits `authControllerProvider.future` (with `.catchError((_) => false)` for safety) on the initial nav, decides via `value == true`, and uses `resolver.redirectUntil(SignInRoute(onSuccess: ...))` for the unauthed branch. Cold-start gets a guard-driven decision; later state changes get listenable-driven re-evaluation. Two mechanisms that don't overlap.
+
+**State-vs-routing decision split:**
+
+| Mechanism | Drives |
+|---|---|
+| Guard's `await future` | Initial cold-start nav decision (does the user land on `ExampleListRoute` or `SignInRoute`?). |
+| `AuthChangeListenable` → `reevaluateGuards()` | Sign-out, 401 eviction. Both flip `AuthState` from `true → false`; the listener fires guards on the existing stack and the user is redirected. |
+| `SignInRoute(onSuccess: ...)` callback | Sign-in success. The screen calls `widget.onSuccess?.call(true)`; the resolver completes the original held navigation. No reliance on the listener for this path. |
+
+**Why this isn't redundant.** Sign-in success (`false → true`) is handled by the explicit callback — `AuthChangeListenable`'s filter passes that transition through to `notifyListeners`, but it's a no-op because the guard would just see `value == true` and approve, which is what the resolver was already doing. Sign-out / eviction (`true → false`) requires the listener because there's no held resolver in those flows — the user is already on a protected route.
+
+**Token interceptor behaviour.** `AuthTokenInterceptor` attaches the Logto access token on every request (calls `authRepository.backendToken()`). On 401:
+1. Mark the request `_retriedKey: true` so retries can't loop.
+2. Re-call `backendToken()` — Logto's SDK transparently refreshes via refresh token if available.
+3. If refresh returned null AND `authRepository.isSignedIn()` confirms no session → call `authController.evict()` (which fires the listenable → guard redirects to sign-in). Otherwise propagate the 401 to the caller — distinguishes session expiry (evict) from transient backend issues (don't sign the user out).
+4. If a fresh token was obtained, retry the original request via `dio.fetch(retryOptions)` and `handler.resolve` to the original caller.
+
+**Sign-out is local-first.** `AuthController.signOut` wraps the SDK call in try/finally — if Logto's hosted sign-out endpoint fails (network, server error), the user is still evicted locally. Remote sign-out failure is logged via talker but doesn't block local cleanup.
+
+**Sign-in screen UX detail.** The screen flips `isSigningIn = true` *before* opening the browser, not after. That way the "in transition" state covers the entire flow (browser open → close → resolver completion → route swap) without a flash of the sign-in button between browser-close and route-change. Reset to `false` only on error.
+
+**Env constants:** `LOGTO_ENDPOINT`, `LOGTO_APP_ID`, `AUTH_REDIRECT_URI` (default `io.logto://callback`), `AUTH_POST_SIGN_OUT_URI` (default `io.logto://home`), `API_RESOURCE` (no default — must be provided per project, registered in Logto admin as the API resource).
+
+**Platform config.** Android requires a `flutter_web_auth_2.CallbackActivity` intent-filter for the redirect scheme (with `android:launchMode="singleTask"` so the redirect lands in the existing app task rather than spawning a sibling), and `minSdk = 18`. iOS requires nothing — `ASWebAuthenticationSession` handles the redirect natively. Logto admin needs the redirect URIs allow-listed and an API resource registered to match `Env.apiResource`.
+
+**Pending (auth-adjacent):**
+
+- Firebase variant in `lib/core/auth/firebase/` — different `signIn` signature (in-app credentials), uses Firebase ID tokens for backend validation.
+- Custom JWT variant — for own-backend setups where the consumer issues their own tokens against their own `/auth/sign-in` endpoint.
+- `AsyncError` state surfacing — currently the guard treats AsyncError as "not signed in" (safer default). When real "device offline at launch" UX appears, an explicit error state with a retry button on the splash equivalent is the path forward.
+- Concurrent-request refresh queueing inside `AuthTokenInterceptor` — only matters when 5+ simultaneous 401s become a measurable problem.
+- Multi-resource access tokens — `backendToken` currently calls `getAccessToken()` with no resource filter. If multiple backends are real, change the signature to take a resource and adjust the interceptor accordingly.
+- Multi-tenant orgs via `getOrganizationToken` — if a B2B use case appears.
 
 ### Presentation layer organisation
 
@@ -522,73 +575,31 @@ This keeps the class layer importable from non-Riverpod contexts (tests, isolate
 
 ---
 
-## Proposed but not yet decided
+## Layout reference
 
-These were sketched but deferred until a feature actually motivates them. Revisit when relevant.
-
-### `core/` sub-layout (proposed sketch)
+The actual layout of `lib/core/`, reflecting what's been built:
 
 ```
 lib/core/
-  network/
-    dio_provider.dart           # Dio singleton + base config
-    interceptors/               # talker logger, auth, error transform
-    api_exception.dart          # typed exceptions translated from DioException
+  auth/
+    logto/                      # see "Auth (Logto variant)" above
   database/
     app_database.dart           # Drift database (schema registry)
     app_database_provider.dart
-    converters/                 # shared TypeConverters (if any)
-  router/
-    app_router.dart             # auto_route config
-    app_router_provider.dart
-    guards/                     # only as needed
-  theme/
-    app_theme.dart              # light/dark ThemeData builders
-    app_colors.dart             # semantic colour tokens
-    app_typography.dart         # text style scale
-  logging/
-    talker_provider.dart
+  env/
+    env.dart                    # typed compile-time env constants
   errors/
-    failure.dart                # sealed typed exceptions
-  extensions/                   # BuildContext extensions
-  constants/                    # only if we actually have shared constants
+    api_exception.dart          # sealed ApiException + DioExceptionToApi extension
+  logging/
+    talker.dart                 # global talker = TalkerFlutter.init()
+    log_viewer_screen.dart      # @RoutePage() wrapper around TalkerScreen
+  network/
+    dio_provider.dart           # Dio + interceptors registration
+  router/
+    app_router.dart             # auto_route config (RootStackRouter)
+    app_router_provider.dart
+  theme/
+    app_theme.dart              # SeedColorScheme + page transitions
 ```
 
-This is a sketch — only the sub-folders backing actual features should be created.
-
-### Drift table placement (recommended, not locked)
-
-Tables co-located in `features/<feature>/data/tables/`, registered centrally in `core/database/app_database.dart`. Keeps feature-first consistent; schema stays composable.
-
-### Logging library (recommended, not locked)
-
-`talker` over `logger`, for its first-party Dio and Riverpod integrations and in-app log viewer.
-
----
-
-## Open questions / future iterations
-
-Items to revisit when the relevant feature work begins. Not exhaustive — append as new questions surface.
-
-- **Flavours** — `main_dev.dart` / `main_staging.dart` / `main_prod.dart` + native build configuration. Add when a real environment-specific config motivates it.
-- **Linting** — `analysis_options.yaml` baseline (`flutter_lints` vs `very_good_analysis` vs custom). Custom lint packages (e.g. `custom_lint`, `riverpod_lint`).
-- **Code generation pipeline** — `build_runner` config, watch mode, incremental builds. Used by `freezed` + `json_serializable` + `auto_route_generator` + `drift_dev`. (No `riverpod_generator` — providers are hand-written.)
-- **Localisation** — `flutter_localizations` + `intl` vs. `slang`. Folder placement of `.arb` / locale files.
-- **Environment config** — `.env` strategy (`flutter_dotenv` vs. `--dart-define-from-file`).
-- **Persistence beyond Drift** — `shared_preferences` / `flutter_secure_storage` provider scaffolding.
-- **Auth scaffolding** — token storage, refresh interceptor, auth state provider, route guards.
-- **Mason brick variables** — which decisions become user-facing brick variables (`use_drift: y/n`, app name, package id, organisation, etc.) vs. always-on defaults.
-- **Mason hooks** — `pre_gen` / `post_gen` for tasks like running `flutter pub get`, initial codegen.
-- **Tests** — testing approach for repositories, notifiers, widgets, and golden tests. To be discussed before any test scaffolding is added (per user preference: ask before including tests in plans).
-- **CI** — lint/test/build pipeline. Out of scope until one is needed.
-
----
-
-## How to use this document
-
-When starting work on a new piece of the template:
-
-1. **Read the relevant section above** — it may already lock in a decision.
-2. **If extending**, update this document in the same change that adds the feature.
-3. **If a "Proposed but not decided" item now needs resolving**, brainstorm it explicitly, then move it to "Decided foundations" with the rationale.
-4. **Append new open questions** as they emerge. Don't pre-answer questions that aren't blocking current work.
+Each sub-folder is documented in its dedicated "Decided foundations" section. New sub-folders graduate here only when there's a real cross-feature consumer; per-feature concerns stay under `features/<name>/`.

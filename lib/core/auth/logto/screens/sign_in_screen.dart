@@ -1,5 +1,6 @@
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_reference/core/auth/logto/current_user_provider.dart';
 import 'package:flutter_reference/core/auth/logto/sign_in_controller.dart';
 import 'package:flutter_reference/core/logging/talker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,7 +22,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     setState(() => isSigningIn = true);
     try {
       await ref.read(signInControllerProvider.notifier).execute();
-      widget.onSuccess?.call(true);
+      if (ref.read(currentUserProvider).value != null) {
+        widget.onSuccess?.call(true);
+      }
     } catch (e, st) {
       setState(() => isSigningIn = false);
       talker.error("Couldn't sign in user", e, st);
