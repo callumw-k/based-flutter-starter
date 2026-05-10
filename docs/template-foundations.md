@@ -296,6 +296,8 @@ final dioProvider = Provider<Dio>((ref) {
 
 **Logger verbosity is gated by `kDebugMode`.** In debug builds everything logs (headers, request bodies, response bodies, response messages). In release builds only `printErrorMessage` and `printErrorData` remain on, plus the always-on request URL line. Rationale: error status + error body are diagnostic gold even in production (helps reproduce bugs from user-uploaded logs) and rarely contain auth tokens; everything else can leak. If a real production deployment needs to redact specific fields (e.g. mask Authorization headers in dev too), use `TalkerDioLoggerSettings(requestFilter: ...)` / `responseFilter: ...`.
 
+**Platform config — Android.** `android/app/src/main/AndroidManifest.xml` declares both `INTERNET` and `ACCESS_NETWORK_STATE` at the brick level — Flutter's default `main` manifest ships with neither, so without these any release build silently fails to make network requests. `INTERNET` is required for Dio (and any HTTP). `ACCESS_NETWORK_STATE` is included pre-emptively so a future `connectivity_plus` / offline-detection wire-up doesn't require a manifest edit. The debug manifest also carries `INTERNET` from Flutter's template — redundant once the main manifest declares it (manifests merge), but harmless to leave in place. iOS has no equivalent — App Transport Security covers the access decision at runtime, no Info.plist changes needed for normal HTTPS.
+
 **Pending additions** (added when concretely needed):
 
 - Auth-token interceptor once auth exists.
@@ -499,6 +501,7 @@ The brick will eventually offer multiple auth providers as parallel folders unde
 lib/core/auth/logto/
   auth_user.dart                 # freezed AuthUser (OIDC claims-derived)
   auth_state.dart                # sealed AuthState — SignedIn(user) | SignedOut
+  logto_sign_in_exception.dart   # thrown by AuthController.signIn when the SDK returns without authenticating
   auth_repository.dart           # global authRepository, wraps LogtoClient
   auth_controller.dart           # AsyncNotifier<AuthState> + provider — durable session state and sign-in/out actions
   auth_change_listenable.dart    # ReevaluateListenable bridging Riverpod → auto_route
@@ -511,8 +514,8 @@ lib/core/auth/logto/
 **Architecture (scope: cold-start session resolution + return-to-route + 401 / token-revocation handling):**
 
 - **`AuthRepository` is a top-level global** (`final authRepository = AuthRepository._()`), not behind a Riverpod provider. It's stateless, has no DI dependencies (constructs `LogtoClient` from `Env` constants), and is never overridden in tests. Same precedent as `talker`: stateless infrastructure with no real DI value lives at module top level rather than fronted by a Riverpod provider.
-- **`AuthState` is a sealed union** — `SignedIn(AuthUser user) | SignedOut()`. Plain Dart sealed class (no freezed) because consumers always pattern-match or `is`-check; structural equality isn't required. Keeps loading/error (carried by `AsyncValue` itself) cleanly separate from "definitely signed out".
-- **`AuthController extends AsyncNotifier<AuthState>`** — single durable source of truth for the session, keep-alive. Owns `signIn()` and `signOut()` directly, so consumers never have to coordinate two providers. `signIn()` re-checks `authRepository.currentUser()` after the SDK call to defend against the Logto SDK's silent-success failure mode (`signIn` returns normally without actually authenticating); a null result becomes a `StateError` that the UI renders via `state.hasError`.
+- **`AuthState` is a sealed union** — `SignedIn(AuthUser user) | SignedOut()`. Plain Dart sealed class (no freezed) — equality is hand-rolled on `SignedIn` (delegates to `AuthUser`'s freezed equality) so Riverpod's `==`-based skip works correctly when the same user is re-emitted; `SignedOut` gets equality for free via its `const` constructor. Keeps loading/error (carried by `AsyncValue` itself) cleanly separate from "definitely signed out".
+- **`AuthController extends AsyncNotifier<AuthState>`** — single durable source of truth for the session, keep-alive. Owns `signIn()` and `signOut()` directly, so consumers never have to coordinate two providers. `signIn()` re-checks `authRepository.currentUser()` after the SDK call to defend against the Logto SDK's silent-success failure mode (`signIn` returns normally without actually authenticating); a null result throws `LogtoSignInException`, which the UI renders via `state.hasError`.
 - **`AuthChangeListenable`** (subclass of auto_route's `ReevaluateListenable`) bridges `authControllerProvider` to the router. Filters to **confirmed `SignedIn` ↔ `SignedOut` transitions only** (skips loading edges and errors) — that filter is what keeps the listenable from chattering during normal operation.
 - **`AuthGuard.onNavigation`** awaits `authControllerProvider.future` (with `.catchError((_) => const SignedOut())` for safety) on the initial nav and pattern-matches on the resolved `AuthState` — `SignedIn` calls `resolver.next()`, `SignedOut` calls `resolver.redirectUntil(SignInRoute(onSuccess: ...))`. Cold-start gets a guard-driven decision; later state changes get listenable-driven re-evaluation. Two mechanisms that don't overlap.
 

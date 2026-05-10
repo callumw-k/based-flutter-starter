@@ -1,5 +1,6 @@
 import 'package:flutter_reference/core/auth/logto/auth_repository.dart';
 import 'package:flutter_reference/core/auth/logto/auth_state.dart';
+import 'package:flutter_reference/core/auth/logto/logto_sign_in_exception.dart';
 import 'package:flutter_reference/core/logging/talker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -18,7 +19,7 @@ class AuthController extends AsyncNotifier<AuthState> {
       await authRepository.signIn();
       final user = await authRepository.currentUser();
       if (user == null) {
-        throw StateError('Sign-in completed but no user found');
+        throw const LogtoSignInException('Logto sign-in returned without authenticating');
       }
       state = AsyncData(SignedIn(user));
     } catch (e, st) {

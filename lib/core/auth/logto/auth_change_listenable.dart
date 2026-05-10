@@ -1,14 +1,12 @@
 import 'package:auto_route/auto_route.dart';
 import 'package:flutter_reference/core/auth/logto/auth_controller.dart';
 import 'package:flutter_reference/core/auth/logto/auth_state.dart';
-import 'package:flutter_reference/core/logging/talker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class AuthChangeListenable extends ReevaluateListenable {
   AuthChangeListenable(Ref ref) {
     ref.listen(authControllerProvider, (previous, next) {
       if ((previous?.value, next.value) case (SignedIn(), SignedOut()) || (SignedOut(), SignedIn())) {
-        talker.debug("[AuthChangeListenable] Notify state..");
         notifyListeners();
       }
     });
