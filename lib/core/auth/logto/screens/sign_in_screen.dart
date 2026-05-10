@@ -30,10 +30,7 @@ class SignInScreen extends ConsumerWidget {
                     child: const Text('Sign in with Logto'),
                   ),
                   if (state.hasError)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 16),
-                      child: Text('Sign in failed: ${state.error}'),
-                    ),
+                    Padding(padding: const EdgeInsets.only(top: 16), child: Text('Sign in failed: ${state.error}')),
                 ],
               ),
             ),
