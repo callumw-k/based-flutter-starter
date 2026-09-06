@@ -1,17 +1,49 @@
 # flutter_reference
 
-A new Flutter project.
+The development app behind the [`based_flutter`](https://github.com/callumw-k/based_flutter) Mason brick. Every foundation the brick ships is built and tested here first, in a Flutter app you can actually run, then synced across.
 
-## Getting Started
+**This is not the repo you clone to start a project.** Nothing here is templated. To create a project, use the brick.
 
-This project is a starting point for a Flutter application.
+## Creating a project
 
-A few resources to get you started if this is your first Flutter project:
+Install [`mason_cli`](https://pub.dev/packages/mason_cli) and [`fvm`](https://fvm.app), then:
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```bash
+mason add -g based_flutter \
+  --git-url https://github.com/callumw-k/based_flutter \
+  --git-ref v0.2.0
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+mason make based_flutter
+```
+
+Mason prompts for the project name, display name, description, organisation and Logto redirect scheme. The post-gen hook pins the Flutter SDK, scaffolds the platform directories, patches the Android and iOS configuration for OAuth, runs codegen and makes an initial commit.
+
+The full guide, including the variable reference and troubleshooting, is in the [brick's README](https://github.com/callumw-k/based_flutter#readme).
+
+## What's in here
+
+Riverpod 3 with hand-written providers, Drift, Dio, Logto auth, Talker logging, auto_route and freezed. The architecture is documented in [`docs/template-foundations.md`](docs/template-foundations.md), which ships into generated projects as their own reference.
+
+## Running this app
+
+The SDK is pinned in `.fvmrc`, so run everything through fvm:
+
+```bash
+fvm install
+cp env/example.json env/dev.json
+$EDITOR env/dev.json          # API base URL and Logto credentials
+fvm flutter run --dart-define-from-file=env/dev.json
+```
+
+`fvm flutter analyze` and `fvm flutter test` should both come back clean. If they do not, the brick will carry the breakage into every project generated from it.
+
+## Changing a foundation
+
+Make the change here, run the app, then sync it into the brick:
+
+```bash
+cd ../based_flutter
+dart run tool/sync.dart
+```
+
+The sync script copies `lib/`, `test/`, `pubspec.yaml`, `pubspec.lock`, `.fvmrc` and `docs/template-foundations.md` across, rewriting `flutter_reference` tokens into mason variables. It skips this README, `CLAUDE.md`, `docs/pending.md`, `env/` and the platform directories. See the brick's README for the full rules.
