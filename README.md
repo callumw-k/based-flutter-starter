@@ -11,7 +11,7 @@ Install [`mason_cli`](https://pub.dev/packages/mason_cli) and [`fvm`](https://fv
 ```bash
 mason add -g based_flutter \
   --git-url https://github.com/callumw-k/based_flutter \
-  --git-ref v0.2.0
+  --git-ref v0.3.0
 
 mason make based_flutter
 ```
@@ -46,4 +46,4 @@ cd ../based_flutter
 dart run tool/sync.dart
 ```
 
-The sync script copies `lib/`, `test/`, `pubspec.yaml`, `pubspec.lock`, `.fvmrc` and `docs/template-foundations.md` across, rewriting `flutter_reference` tokens into mason variables. It skips this README, `CLAUDE.md`, `docs/pending.md`, `env/` and the platform directories. See the brick's README for the full rules.
+The sync script copies everything from here into the brick's `__brick__/` tree except an exclusion list, rewriting `flutter_reference` tokens into mason variables as it goes. It skips this README, `CLAUDE.md`, `docs/pending.md`, `env/`, generated code and the platform directories, which `flutter create` and `build_runner` rebuild in the generated project. See the brick's README for the full list.
