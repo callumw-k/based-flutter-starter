@@ -11,7 +11,7 @@ Install [`mason_cli`](https://pub.dev/packages/mason_cli) and [`fvm`](https://fv
 ```bash
 mason add -g based_flutter \
   --git-url https://github.com/callumw-k/based_flutter \
-  --git-ref v0.3.0
+  --git-ref v0.3.1
 
 mason make based_flutter
 ```
