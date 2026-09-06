@@ -9,9 +9,7 @@ The development app behind the [`based_flutter`](https://github.com/callumw-k/ba
 Install [`mason_cli`](https://pub.dev/packages/mason_cli) and [`fvm`](https://fvm.app), then:
 
 ```bash
-mason add -g based_flutter \
-  --git-url https://github.com/callumw-k/based_flutter \
-  --git-ref v0.3.1
+mason add -g based_flutter --git-url https://github.com/callumw-k/based_flutter
 
 mason make based_flutter
 ```
