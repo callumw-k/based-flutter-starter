@@ -1,6 +1,8 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+// brick:auth
 import 'package:flutter_reference/core/auth/logto/auth_token_interceptor.dart';
+// brick:end
 import 'package:flutter_reference/core/env/env.dart';
 import 'package:flutter_reference/core/logging/talker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,7 +16,9 @@ final dioProvider = Provider<Dio>((ref) {
       receiveTimeout: const Duration(seconds: 30),
     ),
   );
+  // brick:auth
   dio.interceptors.add(AuthTokenInterceptor(ref));
+  // brick:end
   dio.interceptors.add(
     TalkerDioLogger(
       talker: talker,

@@ -1,7 +1,11 @@
 import 'package:auto_route/auto_route.dart';
+// brick:auth
 import 'package:flutter/foundation.dart';
+// brick:end
 import 'package:flutter/material.dart';
+// brick:auth
 import 'package:flutter_reference/core/auth/logto/auth_controller.dart';
+// brick:end
 import 'package:flutter_reference/core/logging/talker.dart';
 import 'package:flutter_reference/core/router/app_router.dart';
 import 'package:flutter_reference/features/example/presentation/example_list.dart';
@@ -43,6 +47,7 @@ class ExampleListScreen extends ConsumerWidget {
             tooltip: 'Open log viewer',
             onPressed: () => context.router.push(const LogViewerRoute()),
           ),
+          // brick:auth
           if (kDebugMode)
             IconButton(
               icon: const Icon(Icons.timer_off),
@@ -56,6 +61,7 @@ class ExampleListScreen extends ConsumerWidget {
               await ref.read(authControllerProvider.notifier).signOut();
             },
           ),
+          // brick:end
         ],
       ),
       body: Column(

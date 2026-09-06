@@ -3,6 +3,7 @@ class Env {
 
   static const String apiBaseUrl = String.fromEnvironment('API_BASE_URL');
 
+  // brick:auth
   static const String logtoEndpoint = String.fromEnvironment('LOGTO_ENDPOINT');
   static const String logtoAppId = String.fromEnvironment('LOGTO_APP_ID');
   static const String authRedirectUri = String.fromEnvironment(
@@ -14,4 +15,5 @@ class Env {
     defaultValue: 'io.logto://home',
   );
   static const String apiResource = String.fromEnvironment('API_RESOURCE');
+  // brick:end
 }
