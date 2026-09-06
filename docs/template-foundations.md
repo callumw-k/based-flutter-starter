@@ -186,6 +186,7 @@ Keep the default for providers where transparent retry makes sense (e.g. a polli
 
 ```dart
 import 'package:flex_seed_scheme/flex_seed_scheme.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 class AppTheme {
@@ -196,6 +197,7 @@ class AppTheme {
   static const Color _tertiary = Color(0xFF7D5260);
 
   static ThemeData light() => _build(Brightness.light);
+
   static ThemeData dark() => _build(Brightness.dark);
 
   static ThemeData _build(Brightness brightness) {
@@ -206,10 +208,7 @@ class AppTheme {
       tertiaryKey: _tertiary,
       tones: FlexTones.vivid(brightness),
     );
-    return ThemeData(
-      colorScheme: scheme,
-      pageTransitionsTheme: _pageTransitionsTheme,
-    );
+    return ThemeData(colorScheme: scheme, pageTransitionsTheme: _pageTransitionsTheme);
   }
 
   static const PageTransitionsTheme _pageTransitionsTheme = PageTransitionsTheme(
