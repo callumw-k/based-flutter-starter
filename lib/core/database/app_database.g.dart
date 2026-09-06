@@ -264,18 +264,16 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   List<DatabaseSchemaEntity> get allSchemaEntities => [example];
 }
 
-typedef $$ExampleTableCreateCompanionBuilder =
-    ExampleCompanion Function({
-      Value<int> id,
-      required String name,
-      Value<DateTime> createdAt,
-    });
-typedef $$ExampleTableUpdateCompanionBuilder =
-    ExampleCompanion Function({
-      Value<int> id,
-      Value<String> name,
-      Value<DateTime> createdAt,
-    });
+typedef $$ExampleTableCreateCompanionBuilder = ExampleCompanion Function({
+  Value<int> id,
+  required String name,
+  Value<DateTime> createdAt,
+});
+typedef $$ExampleTableUpdateCompanionBuilder = ExampleCompanion Function({
+  Value<int> id,
+  Value<String> name,
+  Value<DateTime> createdAt,
+});
 
 class $$ExampleTableFilterComposer
     extends Composer<_$AppDatabase, $ExampleTable> {
@@ -375,12 +373,11 @@ class $$ExampleTableTableManager
               $$ExampleTableOrderingComposer($db: db, $table: table),
           createComputedFieldComposer: () =>
               $$ExampleTableAnnotationComposer($db: db, $table: table),
-          updateCompanionCallback:
-              ({
-                Value<int> id = const Value.absent(),
-                Value<String> name = const Value.absent(),
-                Value<DateTime> createdAt = const Value.absent(),
-              }) => ExampleCompanion(id: id, name: name, createdAt: createdAt),
+          updateCompanionCallback: ({
+            Value<int> id = const Value.absent(),
+            Value<String> name = const Value.absent(),
+            Value<DateTime> createdAt = const Value.absent(),
+          }) => ExampleCompanion(id: id, name: name, createdAt: createdAt),
           createCompanionCallback:
               ({
                 Value<int> id = const Value.absent(),
@@ -392,7 +389,16 @@ class $$ExampleTableTableManager
                 createdAt: createdAt,
               ),
           withReferenceMapper: (p0) => p0
-              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .map(
+                (e) => (
+                  e.readTable<$ExampleTable, ExampleData>(table),
+                  BaseReferences<_$AppDatabase, $ExampleTable, ExampleData>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
               .toList(),
           prefetchHooksCallback: null,
         ),
